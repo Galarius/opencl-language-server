@@ -3,3 +3,4 @@ include(windows.common)
 [settings]
 arch=armv8
 build_type=Release
+compiler.version=195
