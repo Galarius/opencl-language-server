@@ -1,6 +1,8 @@
 from conan import ConanFile
 from conan.tools.build import can_run
 from io import StringIO
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 import json
 import os
 import tempfile
@@ -60,6 +62,24 @@ class TestPackageConan(ConanFile):
             with open(kernel) as source:
                 assert source.read() == "int a= 1;\n", "The kernel was not formatted in place"
 
+    def _test_headers(self, opencl_ls):
+        """Check that the embedded headers are written to disk"""
+        with tempfile.TemporaryDirectory() as project:
+            kernel = os.path.join(project, "kernel.cl")
+            with open(kernel, "w") as source:
+                source.write("int f() { return get_global_id(0); }\n")
+
+            # A built-in function is declared in a header, so the server reports where it has put it
+            declarations = self._run_json(
+                f'{opencl_ls} declaration -k "{kernel}" --json --cl-std cl1.2 --line 1 --column 18'
+            )
+            assert len(declarations) == 1, f"get_global_id is not declared: {declarations}"
+            header = url2pathname(urlparse(declarations[0]["targetUri"]).path)
+            assert os.path.basename(header) == "opencl-c.h", f"Unexpected header: {header}"
+            for name in ("opencl-c.h", "opencl-c-base.h"):
+                path = os.path.join(os.path.dirname(header), name)
+                assert os.path.isfile(path) and os.path.getsize(path) > 0, f"Header was not created: {path}"
+
     def test(self):
         if not can_run(self):
             return
@@ -98,6 +118,7 @@ class TestPackageConan(ConanFile):
         assert len(edits) > 0
         assert edits[0]["newText"] is not None
         self._test_clang_format_file(opencl_ls)
+        self._test_headers(opencl_ls)
 
         # definitions
         definitions = self._run_json(
