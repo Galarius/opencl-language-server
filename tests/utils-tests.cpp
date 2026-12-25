@@ -89,3 +89,13 @@ TEST(UriToFilePathTest, EmptyUri)
     auto result = utils::UriToFilePath(uri, true);
     EXPECT_EQ(result, ""); // Assuming it returns empty string
 }
+
+TEST(FilePathToUriTest, ShouldEncodeAndRoundTrip)
+{
+    const std::string path = "/home/user/my kernels/#1?.cl";
+    const auto uri = utils::FilePathToUri(path, true);
+    EXPECT_EQ(uri, "file:///home/user/my%20kernels/%231%3F.cl");
+    EXPECT_EQ(utils::UriToFilePath(uri, true), path);
+    EXPECT_EQ(utils::FilePathToUri("C:\\some folder\\opencl-c.h", false), "file:///C:/some%20folder/opencl-c.h");
+    EXPECT_EQ(utils::FilePathToUri("C:\\tests/fixtures/kernel.cl", false), "file:///C:/tests/fixtures/kernel.cl");
+}

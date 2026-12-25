@@ -116,6 +116,11 @@ std::string UriToFilePath(const std::string& uri, bool isUnix);
 
 std::string UriToFilePath(const std::string& uri);
 
+// \c path must be absolute
+std::string FilePathToUri(const std::string& path, bool isUnix);
+
+std::string FilePathToUri(const std::string& path);
+
 std::optional<std::string> ReadFileContent(const std::filesystem::path& fileName);
 
 // --- CRC32 ---

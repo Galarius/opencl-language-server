@@ -7,6 +7,8 @@
 
 #include "location.hpp"
 
+#include <filesystem>
+
 namespace ocls {
 
 namespace {
@@ -81,7 +83,8 @@ std::optional<Location> MakeLocation(CXCursor cursor)
 
     CXTranslationUnit tu = clang_Cursor_getTranslationUnit(cursor);
     Location loc;
-    loc.uri = filePath;
+    // libclang paths are UTF-8
+    loc.uri = utils::FilePathToUri(std::filesystem::absolute(std::filesystem::u8path(filePath)).u8string());
     loc.range = {GetPosition(tu, clang_getRangeStart(fullRange)), GetPosition(tu, clang_getRangeEnd(fullRange))};
     loc.selectionRange.start = GetPosition(tu, nameLoc);
     loc.selectionRange.end = {loc.selectionRange.start.line, loc.selectionRange.start.character + nameLength};
