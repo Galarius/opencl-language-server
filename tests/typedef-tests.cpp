@@ -24,9 +24,8 @@ namespace {
 
 const std::string TEST_FIXTURE_DIR = fs::path(__FILE__).parent_path().string() + "/fixtures";
 const std::string KERNEL_FILE = TEST_FIXTURE_DIR + "/kernel.cl";
-// Line 48: "    return color;"
-const unsigned line = 48;
-const unsigned column = 14;
+// 0-based, as in LSP. Editor line 48: "    return color;"
+const ocls::utils::Position position {47, 13};
 
 class TypeDefinitionTest : public ::testing::Test
 {
@@ -62,17 +61,17 @@ protected:
 // Test basic definition at a function call site
 TEST_F(TypeDefinitionTest, TypeDefinitionAtFunctionCall)
 {
-    auto results = typeDefinition->GetTypeDefinitions(KERNEL_FILE, line, column);
+    auto results = typeDefinition->GetTypeDefinitions(KERNEL_FILE, position);
     ASSERT_GT(results.size(), 0);
 
     auto r = results.front();
     ASSERT_EQ(r.uri, KERNEL_FILE);
-    ASSERT_EQ(r.startLine, 5);
-    ASSERT_EQ(r.startColumn, 8);
-    ASSERT_EQ(r.endLine, 5);
-    ASSERT_EQ(r.endColumn, 33);
-    ASSERT_EQ(r.selStartLine, 5);
-    ASSERT_EQ(r.selStartColumn, 8);
-    ASSERT_EQ(r.selEndLine, 5);
-    ASSERT_EQ(r.selEndColumn, 13);
+    ASSERT_EQ(r.range.start.line, 5);
+    ASSERT_EQ(r.range.start.character, 8);
+    ASSERT_EQ(r.range.end.line, 5);
+    ASSERT_EQ(r.range.end.character, 33);
+    ASSERT_EQ(r.selectionRange.start.line, 5);
+    ASSERT_EQ(r.selectionRange.start.character, 8);
+    ASSERT_EQ(r.selectionRange.end.line, 5);
+    ASSERT_EQ(r.selectionRange.end.character, 13);
 }

@@ -27,10 +27,10 @@ struct IDefinition
     virtual ~IDefinition() = default;
 
     /**
-     \note \c lineno / \c columnno are 1-based values
+     \note \c position is an LSP position: 0-based, \c character counted in UTF-16 code units
      */
     virtual std::vector<Location> GetDefinitions(
-        const std::string &filePath, unsigned lineno, unsigned columnno) = 0;
+        const std::string &filePath, const utils::Position &position) = 0;
 };
 
 std::shared_ptr<IDefinition> CreateDefinition(std::shared_ptr<ITranslationUnitStore> store);

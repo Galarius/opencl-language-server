@@ -6,6 +6,7 @@
 //
 
 #include "completion.hpp"
+#include "location.hpp"
 #include "log.hpp"
 
 #include <clang-c/Index.h>
@@ -280,7 +281,7 @@ public:
         }
 
     std::vector<CompletionResult> GetCompletions(
-        const std::string &filePath, unsigned lineno, unsigned columnno) override;
+        const std::string &filePath, const utils::Position &position) override;
 
 private:
     std::vector<CompletionResult> FilterCompletions(CXCodeCompleteResults *compResults, const std::string &prefix);
@@ -453,9 +454,10 @@ std::vector<CompletionResult> Completion::FilterCompletions(
 }
 
 std::vector<CompletionResult> Completion::GetCompletions(
-    const std::string &filePath, unsigned lineno, unsigned columnno)
+    const std::string &filePath, const utils::Position &position)
 {
-    logger()->debug("Get completions for {}:{}:{}", filePath, lineno, columnno);
+    logger()->debug(
+        "Get completions for {}, position (0-based, UTF-16) {}:{}", filePath, position.line, position.character);
 
     CXTranslationUnit translationUnit = m_store->GetTranslationUnit(filePath);
     if (!translationUnit)
@@ -470,6 +472,17 @@ std::vector<CompletionResult> Completion::GetCompletions(
         logger()->error("Content is not available for {}", filePath);
         return {};
     }
+
+    CXFile file = clang_getFile(translationUnit, filePath.c_str());
+    if (!file)
+    {
+        logger()->error("Unable to get file for {}", filePath);
+        return {};
+    }
+
+    // From here on lines and columns are libclang's: 1-based, columns count bytes
+    unsigned lineno = 0, columnno = 0;
+    clang_getSpellingLocation(GetSourceLocation(translationUnit, file, position), nullptr, &lineno, &columnno, nullptr);
 
     unsigned completionColumn = columnno;
     auto prefix = GetPrefix(translationUnit, filePath, lineno, columnno, completionColumn);

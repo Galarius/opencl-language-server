@@ -24,10 +24,9 @@ namespace {
 
 const std::string TEST_FIXTURE_DIR = fs::path(__FILE__).parent_path().string() + "/fixtures";
 const std::string KERNEL_FILE = TEST_FIXTURE_DIR + "/kernel.cl";
-// Line 79: "            p = get"
-// Position 20 is after "get" to trigger completion for getChannel
-const unsigned line = 79;
-const unsigned column = 20;
+// 0-based, as in LSP. Editor line 79: "            p = get"
+// Editor column 20 is after "get" to trigger completion for getChannel
+const ocls::utils::Position position {78, 19};
 
 class CompletionTest : public ::testing::Test
 {
@@ -60,7 +59,7 @@ protected:
 // Test basic completion at a function call site
 TEST_F(CompletionTest, CompletionAtFunctionCall)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, line, column);
+    auto results = completion->GetCompletions(KERNEL_FILE, position);
 
     ASSERT_GT(results.size(), 0);
 
@@ -79,7 +78,7 @@ TEST_F(CompletionTest, CompletionAtFunctionCall)
 // Test that results include proper sort order
 TEST_F(CompletionTest, CompletionSortOrder)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, line, column);
+    auto results = completion->GetCompletions(KERNEL_FILE, position);
 
     ASSERT_GT(results.size(), 0);
 
@@ -95,7 +94,7 @@ TEST_F(CompletionTest, CompletionSortOrder)
 // Test completion item kinds are properly mapped
 TEST_F(CompletionTest, CompletionItemKinds)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, line, column);
+    auto results = completion->GetCompletions(KERNEL_FILE, position);
 
     ASSERT_GT(results.size(), 0);
 
@@ -116,7 +115,7 @@ TEST_F(CompletionTest, CompletionItemKinds)
 // Test that function completions have commit characters
 TEST_F(CompletionTest, FunctionCommitCharacters)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, line, column);
+    auto results = completion->GetCompletions(KERNEL_FILE, position);
 
     auto it =
         std::find_if(results.begin(), results.end(), [](const CompletionResult& r) { return r.label == "getChannel"; });
@@ -130,7 +129,7 @@ TEST_F(CompletionTest, FunctionCommitCharacters)
 // Test completion has all required fields
 TEST_F(CompletionTest, CompletionResultFields)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, line, column);
+    auto results = completion->GetCompletions(KERNEL_FILE, position);
 
     ASSERT_GT(results.size(), 0);
 
@@ -147,7 +146,7 @@ TEST_F(CompletionTest, CompletionResultFields)
 // Test tags for deprecated items
 TEST_F(CompletionTest, DeprecatedTags)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, line, column);
+    auto results = completion->GetCompletions(KERNEL_FILE, position);
 
     for (const auto& result : results)
     {
@@ -163,7 +162,7 @@ TEST_F(CompletionTest, DeprecatedTags)
 // Test that results have detail information for functions
 TEST_F(CompletionTest, FunctionDetail)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, line, column);
+    auto results = completion->GetCompletions(KERNEL_FILE, position);
 
     auto it =
         std::find_if(results.begin(), results.end(), [](const CompletionResult& r) { return r.label == "getChannel"; });
@@ -174,4 +173,19 @@ TEST_F(CompletionTest, FunctionDetail)
         // (may be empty if not available from clang)
         EXPECT_TRUE(!it->detail.empty() || it->insertText.find("()") != std::string::npos);
     }
+}
+
+TEST_F(CompletionTest, CompletionAfterNonAsciiText_shouldUseUTF16Columns)
+{
+    store->OnFileChange(
+        KERNEL_FILE,
+        "int helper(int a) { return a; }\n"
+        "void f(int* o) {\n"
+        "    /* éé𝄞 */ o[0] = hel\n"
+        "}\n");
+
+    // The cursor is after "hel"
+    auto results = completion->GetCompletions(KERNEL_FILE, {2, 25});
+
+    EXPECT_TRUE(std::any_of(results.begin(), results.end(), [](const CompletionResult &r) { return r.label == "helper"; }));
 }

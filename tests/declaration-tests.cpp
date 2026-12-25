@@ -24,9 +24,8 @@ namespace {
 
 const std::string TEST_FIXTURE_DIR = fs::path(__FILE__).parent_path().string() + "/fixtures";
 const std::string KERNEL_FILE = TEST_FIXTURE_DIR + "/kernel.cl";
-// Line 28: "            return PM_RED(rgb);"
-const unsigned line = 28;
-const unsigned column = 23;
+// 0-based, as in LSP. Editor line 28: "            return PM_RED(rgb);"
+const ocls::utils::Position position {27, 22};
 
 class DeclarationTest : public ::testing::Test
 {
@@ -62,17 +61,17 @@ protected:
 // Test basic declaration at a function call site
 TEST_F(DeclarationTest, DeclarationAtFunctionCall)
 {
-    auto results = declaration->GetDeclarations(KERNEL_FILE, line, column);
+    auto results = declaration->GetDeclarations(KERNEL_FILE, position);
     ASSERT_GT(results.size(), 0);
 
     auto r = results.front();
     ASSERT_EQ(r.uri, KERNEL_FILE);
-    ASSERT_EQ(r.startLine, 12);
-    ASSERT_EQ(r.startColumn, 8);
-    ASSERT_EQ(r.endLine, 12);
-    ASSERT_EQ(r.endColumn, 48);
-    ASSERT_EQ(r.selStartLine, 12);
-    ASSERT_EQ(r.selStartColumn, 8);
-    ASSERT_EQ(r.selEndLine, 12);
-    ASSERT_EQ(r.selEndColumn, 14);
+    ASSERT_EQ(r.range.start.line, 12);
+    ASSERT_EQ(r.range.start.character, 8);
+    ASSERT_EQ(r.range.end.line, 12);
+    ASSERT_EQ(r.range.end.character, 48);
+    ASSERT_EQ(r.selectionRange.start.line, 12);
+    ASSERT_EQ(r.selectionRange.start.character, 8);
+    ASSERT_EQ(r.selectionRange.end.line, 12);
+    ASSERT_EQ(r.selectionRange.end.character, 14);
 }

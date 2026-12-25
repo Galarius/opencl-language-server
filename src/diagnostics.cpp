@@ -7,6 +7,7 @@
 
 #include "device.hpp"
 #include "diagnostics.hpp"
+#include "line_offsets.hpp"
 #include "log.hpp"
 #include "utils.hpp"
 
@@ -107,6 +108,35 @@ public:
 };
 
 // - Diagnostics
+
+namespace {
+
+// The compiler counts columns in bytes, LSP in UTF-16 code units
+void ConvertColumns(nlohmann::json& diagnostics, const std::string& content)
+{
+    if (diagnostics.empty())
+    {
+        return;
+    }
+
+    const auto lines = GetLineOffsets(content);
+    for (auto& diagnostic : diagnostics)
+    {
+        for (const char* end : {"start", "end"})
+        {
+            auto& position = diagnostic["range"][end];
+            const auto line = position["line"].get<size_t>();
+            if (line < lines.size())
+            {
+                const auto bytes = position["character"].get<size_t>();
+                const auto text = std::string_view(content).substr(lines[line], bytes);
+                position["character"] = utils::GetUTF16Length(text.substr(0, text.find_first_of("\r\n")));
+            }
+        }
+    }
+}
+
+} // namespace
 
 class Diagnostics final : public IDiagnostics
 {
@@ -228,7 +258,9 @@ nlohmann::json Diagnostics::GetDiagnostics(const Source& source)
     }
     std::string buildLog = GetBuildLog(source);
     logger()->trace("BuildLog:\n{}", buildLog);
-    return m_parser->ParseDiagnostics(buildLog, srcName, m_maxNumberOfProblems);
+    auto diagnostics = m_parser->ParseDiagnostics(buildLog, srcName, m_maxNumberOfProblems);
+    ConvertColumns(diagnostics, source.text);
+    return diagnostics;
 }
 
 // -

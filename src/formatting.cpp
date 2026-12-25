@@ -6,6 +6,8 @@
 //
 
 #include "formatting.hpp"
+#include "line_offsets.hpp"
+#include "location.hpp"
 #include "log.hpp"
 
 #include <clang/Basic/SourceManager.h>
@@ -38,15 +40,45 @@ auto logger()
     return spdlog::get(ocls::LogName::formatting);
 }
 
-// Offsets of the first byte of every line. LSP treats "\n", "\r\n" and "\r" as line breaks,
-// and so does the line table of Clang.
-std::vector<size_t> GetLineOffsets(const std::string &content)
+// Whether the offset is between the "\r" and the "\n" of a line break, which a position can't express
+bool SplitsCRLF(const std::string &content, size_t offset)
 {
-    llvm::BumpPtrAllocator allocator;
-    const auto lines = clang::SrcMgr::LineOffsetMapping::get(
-        llvm::MemoryBufferRef(content, ""), 
-        allocator);
-    return {lines.begin(), lines.end()};
+    return offset > 0 && offset < content.size() && content[offset - 1] == '\r' && content[offset] == '\n';
+}
+
+// The replacement as an LSP `TextEdit`, with the pair "\r\n" kept together
+json ToTextEdit(
+    const std::string &content, 
+    const tooling::Replacement &replacement, 
+    ocls::utils::PositionCursor &cursor)
+{
+    size_t start = replacement.getOffset();
+    size_t end = start + replacement.getLength();
+    std::string text = replacement.getReplacementText().str();
+
+    if (SplitsCRLF(content, end))
+    {
+        if (end > start && !text.empty() && text.back() == '\r')
+        {
+            // The "\r" stays as it is
+            --end;
+            text.pop_back();
+        }
+        else
+        {
+            ++end;
+            text += '\n';
+        }
+    }
+    if (SplitsCRLF(content, start))
+    {
+        --start;
+        text.insert(0, "\r");
+    }
+
+    const auto startPosition = cursor.MoveTo(start);
+    const auto endPosition = cursor.MoveTo(end);
+    return {{"range", ocls::ToJson(ocls::utils::Range {startPosition, endPosition})}, {"newText", text}};
 }
 
 tooling::Range GetAffectedRange(const std::string &content, const std::optional<ocls::utils::Range> &range)
@@ -56,7 +88,7 @@ tooling::Range GetAffectedRange(const std::string &content, const std::optional<
         return tooling::Range(0, static_cast<unsigned>(content.size()));
     }
 
-    const auto lines = GetLineOffsets(content);
+    const auto lines = ocls::GetLineOffsets(content);
     const size_t start = ocls::utils::PositionToOffset(content, lines, range->start);
     size_t end = ocls::utils::PositionToOffset(content, lines, range->end);
     // A selection that ends at the beginning of a line does not include that line
@@ -68,11 +100,6 @@ tooling::Range GetAffectedRange(const std::string &content, const std::optional<
     return tooling::Range(
         static_cast<unsigned>(start), 
         static_cast<unsigned>(end - start));
-}
-
-json ToJson(const ocls::utils::Position &position)
-{
-    return {{"line", position.line}, {"character", position.character}};
 }
 
 } // namespace
@@ -201,12 +228,7 @@ nlohmann::json Formatter::Format(const std::string &filePath, const std::optiona
     utils::PositionCursor cursor(content);
     for (const auto &replacement : replacements)
     {
-        const auto start = cursor.MoveTo(replacement.getOffset());
-        const auto end = cursor.MoveTo(replacement.getOffset() + replacement.getLength());
-        edits.push_back(
-            {{"range", {{"start", ToJson(start)}, {"end", ToJson(end)}}}, 
-            {"newText", replacement.getReplacementText().str()}
-        });
+        edits.push_back(ToTextEdit(content, replacement, cursor));
     }
     return edits;
 }

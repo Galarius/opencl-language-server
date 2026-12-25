@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "utils.hpp"
 #include "translation.hpp"
 
 #include <clinfo.hpp>
@@ -127,10 +128,10 @@ struct ICompletion
     virtual ~ICompletion() = default;
 
     /**
-     * \note \c line and \c column are 1-based values
+     * \note \c position is an LSP position: 0-based, \c character counted in UTF-16 code units
      */
     virtual std::vector<CompletionResult> GetCompletions(
-        const std::string &filePath, unsigned line, unsigned column) = 0;
+        const std::string &filePath, const utils::Position &position) = 0;
 };
 
 std::shared_ptr<ICompletion> CreateCompletion(std::shared_ptr<ITranslationUnitStore> store);

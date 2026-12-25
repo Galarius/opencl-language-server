@@ -49,8 +49,15 @@ protected:
             {
                 offset = content.find('\n', offset) + 1;
             }
-            for (size_t units = 0; units < position["character"].get<size_t>();)
+            const auto character = position["character"].get<size_t>();
+            for (size_t units = 0;;)
             {
+                // A position past the end of a line defaults back to its end, as LSP says
+                const bool isLineEnd = offset == content.size() || content[offset] == '\r' || content[offset] == '\n';
+                if (isLineEnd || units >= character)
+                {
+                    break;
+                }
                 // A 4 byte character takes a surrogate pair in UTF-16
                 const auto length = llvm::getNumBytesForUTF8(static_cast<llvm::UTF8>(content[offset]));
                 units += length == 4 ? 2 : 1;
@@ -104,6 +111,11 @@ TEST_F(FormatterTest, Format_withConfigurationFile_shouldUseIt)
     std::ofstream(dir / ".clang-format") << "BasedOnStyle: LLVM\nSpaceBeforeAssignmentOperators: false\n";
 
     EXPECT_EQ(Format("void a(){int x=1;}\n"), "void a() { int x= 1; }\n");
+}
+
+TEST_F(FormatterTest, Format_whenCRLFIncludesAreSorted_shouldKeepLineEndings)
+{
+    EXPECT_EQ(Format("#include \"b.h\"\r\n#include \"a.h\"\r\n"), "#include \"a.h\"\r\n#include \"b.h\"\r\n");
 }
 
 TEST_F(FormatterTest, Format_whenEncodingIsUnsupported_shouldThrow)

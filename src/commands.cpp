@@ -194,11 +194,17 @@ CompletionSubCommand::CompletionSubCommand(CLI::App& app)
 
     // https://clang.llvm.org/docs/ClangCommandLineReference.html
     cmd->add_option("--cl-std", clVersion, "OpenCL version")
-        ->check(CLI::IsMember(clVersions))
-        ->required(true)
-        ->capture_default_str();
-    cmd->add_option("-l,--line", line, "line number (1-based)")->required(true)->capture_default_str();
-    cmd->add_option("-c,--column", column, "column number (1-based)")->required(true)->capture_default_str();
+       ->check(CLI::IsMember(clVersions))
+       ->required(true)
+       ->capture_default_str();
+    cmd->add_option("-l,--line", line, "line number (1-based)")
+       ->required(true)
+       ->check(CLI::PositiveNumber)
+       ->capture_default_str();
+    cmd->add_option("-c,--column", column, "column number (1-based, in UTF-16 code units)")
+       ->required(true)
+       ->check(CLI::PositiveNumber)
+       ->capture_default_str();
 }
 
 int CompletionSubCommand::Execute()
@@ -223,7 +229,7 @@ int CompletionSubCommand::Execute()
             return EXIT_FAILURE;
         }
         store->OnFileOpen(kernel, *content);
-        auto completions = completion->GetCompletions(kernel, line, column);
+        auto completions = completion->GetCompletions(kernel, {line - 1, column - 1});
         store->OnFileClose(kernel);
 
         if (json)
@@ -413,11 +419,17 @@ LocationSubCommand::LocationSubCommand(
 
     // https://clang.llvm.org/docs/ClangCommandLineReference.html
     cmd->add_option("--cl-std", clVersion, "OpenCL version")
-        ->check(CLI::IsMember(clVersions))
-        ->required(true)
-        ->capture_default_str();
-    cmd->add_option("-l,--line", line, "line number (1-based)")->required(true)->capture_default_str();
-    cmd->add_option("-c,--column", column, "column number (1-based)")->required(true)->capture_default_str();
+       ->check(CLI::IsMember(clVersions))
+       ->required(true)
+       ->capture_default_str();
+    cmd->add_option("-l,--line", line, "line number (1-based)")
+       ->required(true)
+       ->check(CLI::PositiveNumber)
+       ->capture_default_str();
+    cmd->add_option("-c,--column", column, "column number (1-based, in UTF-16 code units)")
+       ->required(true)
+       ->check(CLI::PositiveNumber)
+       ->capture_default_str();
 }
 
 int LocationSubCommand::Execute()
@@ -442,7 +454,7 @@ int LocationSubCommand::Execute()
             return EXIT_FAILURE;
         }
         store->OnFileOpen(kernel, *content);
-        auto locations = resolve(kernel, line, column);
+        auto locations = resolve(kernel, {line - 1, column - 1});
         store->OnFileClose(kernel);
 
         if (json)
@@ -484,9 +496,12 @@ void LocationSubCommand::PrintTable(const std::vector<Location>& locations)
     int index = 1;
     for (const auto& item : locations)
     {
-        std::cout << index++ << ", " << item.uri << ", " << item.startLine << ", " << item.startColumn << ", "
-                  << item.endLine << ", " << item.endColumn << ", " << item.selStartLine << ", " << item.selStartColumn
-                  << ", " << item.selEndLine << ", " << item.selEndColumn << std::endl;
+        const auto& range = item.range;
+        const auto& selection = item.selectionRange;
+        std::cout << index++ << ", " << item.uri << ", " << range.start.line << ", " << range.start.character << ", "
+                  << range.end.line << ", " << range.end.character << ", " << selection.start.line << ", "
+                  << selection.start.character << ", " << selection.end.line << ", " << selection.end.character
+                  << std::endl;
     }
     std::cout << std::endl;
 }
@@ -499,8 +514,8 @@ std::shared_ptr<LocationSubCommand> MakeDefinitionSubCommand(CLI::App& app)
         "Resolves the definition location of a symbol at a given text document position",
         [](std::shared_ptr<ITranslationUnitStore> store) -> LocationResolver {
             auto definition = CreateDefinition(store);
-            return [definition](const std::string& filePath, unsigned line, unsigned column) {
-                return definition->GetDefinitions(filePath, line, column);
+            return [definition](const std::string& filePath, const utils::Position& position) {
+                return definition->GetDefinitions(filePath, position);
             };
         });
 }
@@ -513,8 +528,8 @@ std::shared_ptr<LocationSubCommand> MakeDeclarationSubCommand(CLI::App& app)
         "Resolves the declaration location of a symbol at a given text document position",
         [](std::shared_ptr<ITranslationUnitStore> store) -> LocationResolver {
             auto declaration = CreateDeclaration(store);
-            return [declaration](const std::string& filePath, unsigned line, unsigned column) {
-                return declaration->GetDeclarations(filePath, line, column);
+            return [declaration](const std::string& filePath, const utils::Position& position) {
+                return declaration->GetDeclarations(filePath, position);
             };
         });
 }
@@ -527,8 +542,8 @@ std::shared_ptr<LocationSubCommand> MakeTypeDefinitionSubCommand(CLI::App& app)
         "Resolves the type definition location of a symbol at a given text document position",
         [](std::shared_ptr<ITranslationUnitStore> store) -> LocationResolver {
             auto typeDefinition = CreateTypeDefinition(store);
-            return [typeDefinition](const std::string& filePath, unsigned line, unsigned column) {
-                return typeDefinition->GetTypeDefinitions(filePath, line, column);
+            return [typeDefinition](const std::string& filePath, const utils::Position& position) {
+                return typeDefinition->GetTypeDefinitions(filePath, position);
             };
         });
 }
