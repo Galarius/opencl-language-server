@@ -12,6 +12,7 @@ set(sources
     translation.cpp
     formatting.cpp
     line_offsets.cpp
+    files.cpp
     location.cpp
 )
 list(TRANSFORM sources PREPEND "${PROJECT_SOURCE_DIR}/src/")
