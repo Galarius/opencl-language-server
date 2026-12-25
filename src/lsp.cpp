@@ -23,7 +23,9 @@ namespace {
 constexpr int BuildOptions = 0;
 constexpr int MaxProblemsCount = 1;
 constexpr int DeviceID = 2;
-constexpr int NumConfigurations = 3;
+constexpr int FormattingStyle = 3;
+constexpr int FormattingFallbackStyle = 4;
+constexpr int NumConfigurations = 5;
 
 std::optional<nlohmann::json> GetNestedValue(const nlohmann::json &j, const std::vector<std::string> &keys)
 {
@@ -37,6 +39,17 @@ std::optional<nlohmann::json> GetNestedValue(const nlohmann::json &j, const std:
         current = &(*current)[key];
     }
     return *current;
+}
+
+ocls::utils::Range ParseRange(const json &range)
+{
+    const auto parse = [](const json &position) {
+        return ocls::utils::Position {
+            position.at("line").get<size_t>(), 
+            position.at("character").get<size_t>()
+        };
+    };
+    return {parse(range.at("start")), parse(range.at("end"))};
 }
 
 } // namespace
@@ -104,6 +117,7 @@ public:
         std::shared_ptr<IDefinition> definition,
         std::shared_ptr<ITypeDefinition> typeDefinition,
         std::shared_ptr<IDeclaration> declaration,
+        std::shared_ptr<IFormatter> formatter,
         std::shared_ptr<utils::IGenerator> generator,
         std::shared_ptr<utils::IExitHandler> exitHandler)
         : m_jrpc {std::move(jrpc)}
@@ -113,6 +127,7 @@ public:
         , m_definition {std::move(definition)}
         , m_typeDefinition {std::move(typeDefinition)}
         , m_declaration {std::move(declaration)}
+        , m_formatter {std::move(formatter)}
         , m_generator {std::move(generator)}
         , m_exitHandler {std::move(exitHandler)}
     {}
@@ -133,6 +148,7 @@ public:
     void OnDefinition(const json &data);
     void OnTypeDefinition(const json &data);
     void OnDeclaration(const json &data);
+    void OnFormatting(const json &data);
     void OnCompletion(const json &data);
     void OnResolveCompletion(const json &data);
     void OnConfiguration(const json &data);
@@ -143,6 +159,8 @@ public:
 
 private:
     void ConfigureCompletion();
+    void WriteErrorResponse(const json &data, const std::string &message);
+    void SetFormattingStyle(const json &style, const json &fallbackStyle);
 
 private:
     std::shared_ptr<IJsonRPC> m_jrpc;
@@ -152,8 +170,11 @@ private:
     std::shared_ptr<IDefinition> m_definition;
     std::shared_ptr<ITypeDefinition> m_typeDefinition;
     std::shared_ptr<IDeclaration> m_declaration;
+    std::shared_ptr<IFormatter> m_formatter;
     std::shared_ptr<utils::IGenerator> m_generator;
     std::shared_ptr<utils::IExitHandler> m_exitHandler;
+    std::string m_formattingStyle;
+    std::string m_formattingFallbackStyle;
     std::queue<json> m_outQueue;
     Capabilities m_capabilities;
     std::queue<std::pair<std::string, std::string>> m_requests;
@@ -176,12 +197,17 @@ void LSPServerEventsHandler::GetConfiguration()
     json buildOptions = {{"section", "OpenCL.server.buildOptions"}};
     json maxNumberOfProblems = {{"section", "OpenCL.server.maxNumberOfProblems"}};
     json openCLDeviceID = {{"section", "OpenCL.server.deviceID"}};
+    json formattingStyle = {{"section", "OpenCL.server.formattingStyle"}};
+    json formattingFallbackStyle = {{"section", "OpenCL.server.formattingFallbackStyle"}};
     const auto requestId = m_generator->GenerateID();
     m_requests.push(std::make_pair("workspace/configuration", requestId));
     m_outQueue.push(
         {{"id", requestId},
          {"method", "workspace/configuration"},
-         {"params", {{"items", json::array({buildOptions, maxNumberOfProblems, openCLDeviceID})}}}});
+         {"params",
+          {{"items",
+            json::array(
+                {buildOptions, maxNumberOfProblems, openCLDeviceID, formattingStyle, formattingFallbackStyle})}}}});
 }
 
 std::optional<json> LSPServerEventsHandler::GetNextResponse()
@@ -251,6 +277,12 @@ void LSPServerEventsHandler::OnInitialize(const json &data)
         auto buildOptions = GetNestedValue(*configuration, {"buildOptions"});
         auto maxNumberOfProblems = GetNestedValue(*configuration, {"maxNumberOfProblems"});
         auto deviceID = GetNestedValue(*configuration, {"deviceID"});
+        auto formattingStyle = GetNestedValue(*configuration, {"formattingStyle"});
+        auto formattingFallbackStyle = GetNestedValue(*configuration, {"formattingFallbackStyle"});
+        if (formattingStyle || formattingFallbackStyle)
+        {
+            SetFormattingStyle(formattingStyle.value_or(nullptr), formattingFallbackStyle.value_or(nullptr));
+        }
         if (deviceID)
         {
             m_diagnostics->SetOpenCLDevice(*deviceID);
@@ -282,7 +314,9 @@ void LSPServerEventsHandler::OnInitialize(const json &data)
          }},
          {"definitionProvider", true},
          {"typeDefinitionProvider", true},
-         {"declarationProvider", true}
+         {"declarationProvider", true},
+         {"documentFormattingProvider", true},
+         {"documentRangeFormattingProvider", true}
     };
 
     m_outQueue.push({{"id", requestId}, {"result", {{"capabilities", capabilities}}}});
@@ -308,6 +342,29 @@ void LSPServerEventsHandler::OnInitialized(const json &)
     };
 
     m_outQueue.push({{"id", m_generator->GenerateID()}, {"method", "client/registerCapability"}, {"params", params}});
+}
+
+// A client answers null for a setting that it doesn't have, which keeps the current value,
+// such as the one from the initialization options
+void LSPServerEventsHandler::SetFormattingStyle(const json &style, const json &fallbackStyle)
+{
+    if (style.is_string())
+    {
+        m_formattingStyle = style.get<std::string>();
+    }
+    if (fallbackStyle.is_string())
+    {
+        m_formattingFallbackStyle = fallbackStyle.get<std::string>();
+    }
+    m_formatter->SetStyle(m_formattingStyle, m_formattingFallbackStyle);
+}
+
+// Clients match a response to its request by the id
+void LSPServerEventsHandler::WriteErrorResponse(const json &data, const std::string &message)
+{
+    m_outQueue.push(
+        {{"id", data["id"]},
+         {"error", {{"code", static_cast<int>(JRPCErrorCode::InternalError)}, {"message", message}}}});
 }
 
 void LSPServerEventsHandler::BuildDiagnosticsRespond(
@@ -539,6 +596,34 @@ void LSPServerEventsHandler::OnDeclaration(const json &data)
     m_outQueue.push({{"id", data["id"]}, {"result", result}});
 }
 
+// Handles both 'textDocument/formatting' and 'textDocument/rangeFormatting'
+void LSPServerEventsHandler::OnFormatting(const json &data)
+{
+    logger()->trace("Received 'formatting' message");
+    try
+    {
+        nlohmann::json result = nullptr;
+        auto uri = GetNestedValue(data, {"params", "textDocument", "uri"});
+        if (uri)
+        {
+            const auto filePath = utils::UriToFilePath(*uri);
+            std::optional<utils::Range> range;
+            if (auto value = GetNestedValue(data, {"params", "range"}))
+            {
+                range = ParseRange(*value);
+            }
+            result = m_formatter->Format(filePath, range);
+        }
+        m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    }
+    catch (std::exception &err)
+    {
+        auto msg = std::string("Failed to format document: ") + err.what();
+        logger()->error(msg);
+        WriteErrorResponse(data, msg);
+    }
+}
+
 //{
 //    "id": 1,
 //    "jsonrpc": "2.0",
@@ -601,6 +686,8 @@ void LSPServerEventsHandler::OnConfiguration(const json &data)
             auto options = result[BuildOptions];
             m_diagnostics->SetBuildOptions(options);
         }
+
+        SetFormattingStyle(result[FormattingStyle], result[FormattingFallbackStyle]);
 
         if (result[MaxProblemsCount].is_number_integer())
         {
@@ -722,6 +809,14 @@ int LSPServer::Run()
     {
         self->m_handler->OnDeclaration(request);
     });
+    m_jrpc->RegisterMethodCallback("textDocument/formatting", [self](const json &request)
+    {
+        self->m_handler->OnFormatting(request);
+    });
+    m_jrpc->RegisterMethodCallback("textDocument/rangeFormatting", [self](const json &request)
+    {
+        self->m_handler->OnFormatting(request);
+    });
     m_jrpc->RegisterMethodCallback("textDocument/completion", [self](const json &request)
     {
         self->m_handler->OnCompletion(request);
@@ -794,10 +889,11 @@ std::shared_ptr<ILSPServerEventsHandler> CreateLSPEventsHandler(
     std::shared_ptr<IDefinition> definition,
     std::shared_ptr<ITypeDefinition> typeDefinition,
     std::shared_ptr<IDeclaration> declaration,
+    std::shared_ptr<IFormatter> formatter,
     std::shared_ptr<utils::IGenerator> generator,
     std::shared_ptr<utils::IExitHandler> exitHandler)
 {
-    return std::make_shared<LSPServerEventsHandler>(std::move(jrpc), std::move(store), std::move(diagnostics), std::move(completion), std::move(definition), std::move(typeDefinition), std::move(declaration), std::move(generator), std::move(exitHandler));
+    return std::make_shared<LSPServerEventsHandler>(std::move(jrpc), std::move(store), std::move(diagnostics), std::move(completion), std::move(definition), std::move(typeDefinition), std::move(declaration), std::move(formatter), std::move(generator), std::move(exitHandler));
 }
 
 std::shared_ptr<ILSPServer> CreateLSPServer(
@@ -813,7 +909,8 @@ std::shared_ptr<ILSPServer> CreateLSPServer(
     std::shared_ptr<ICompletion> completion,
     std::shared_ptr<IDefinition> definition,
     std::shared_ptr<ITypeDefinition> typeDefinition,
-    std::shared_ptr<IDeclaration> declaration)
+    std::shared_ptr<IDeclaration> declaration,
+    std::shared_ptr<IFormatter> formatter)
 {
     auto generator = utils::CreateDefaultGenerator();
     auto exitHandler = utils::CreateDefaultExitHandler();
@@ -825,6 +922,7 @@ std::shared_ptr<ILSPServer> CreateLSPServer(
         std::move(definition),
         std::move(typeDefinition),
         std::move(declaration),
+        std::move(formatter),
         std::move(generator),
         std::move(exitHandler)
     );

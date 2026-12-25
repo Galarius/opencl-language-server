@@ -3,6 +3,7 @@ from conan.tools.build import can_run
 from io import StringIO
 import json
 import os
+import tempfile
 
 
 class TestPackageConan(ConanFile):
@@ -39,6 +40,26 @@ class TestPackageConan(ConanFile):
                 f"Got:\n{text}"
             )
  
+    def _test_clang_format_file(self, opencl_ls):
+        """Check that .clang-format is picked up from a parent folder of the kernel"""
+        with tempfile.TemporaryDirectory() as project:
+            kernels = os.path.join(project, "kernels")
+            os.makedirs(kernels)
+            with open(os.path.join(project, ".clang-format"), "w") as config:
+                # No predefined style omits this space, so the result can only come from this file
+                config.write("BasedOnStyle: LLVM\nSpaceBeforeAssignmentOperators: false\n")
+            kernel = os.path.join(kernels, "kernel.cl")
+            with open(kernel, "w") as source:
+                source.write("int a = 1;\n")
+
+            output = StringIO()
+            self.run(f'{opencl_ls} formatting -k "{kernel}"', output)
+            assert "int a= 1;" in output.getvalue(), f".clang-format was not applied:\n{output.getvalue()}"
+
+            self.run(f'{opencl_ls} formatting -k "{kernel}" -i')
+            with open(kernel) as source:
+                assert source.read() == "int a= 1;\n", "The kernel was not formatted in place"
+
     def test(self):
         if not can_run(self):
             return
@@ -72,6 +93,12 @@ class TestPackageConan(ConanFile):
         assert len(completions) > 0
         assert completions[0]["kind"] is not None
  
+        # formatting
+        edits = self._run_json(f'{opencl_ls} formatting -k "{kernel_path}" --json --style LLVM')
+        assert len(edits) > 0
+        assert edits[0]["newText"] is not None
+        self._test_clang_format_file(opencl_ls)
+
         # definitions
         definitions = self._run_json(
             f'{opencl_ls} definition -k "{kernel_path}" --json --cl-std cl1.2 --line 8 --column 8'

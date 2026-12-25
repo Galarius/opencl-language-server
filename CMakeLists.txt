@@ -80,6 +80,7 @@ set(headers
     declaration.hpp
     definition.hpp
     typedef.hpp
+    formatting.hpp
     location.hpp
     commands.hpp
     jsonrpc.hpp
@@ -95,6 +96,7 @@ set(sources
     declaration.cpp
     definition.cpp
     typedef.cpp
+    formatting.cpp
     location.cpp
     commands.cpp
     jsonrpc.cpp

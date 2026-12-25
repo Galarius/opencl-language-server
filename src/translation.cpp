@@ -86,9 +86,8 @@ void TranslationUnitStore::DestroyTranslationUnits() noexcept
     try
     {
         logger()->trace("TranslationUnitStore::DestroyTranslationUnits");
-        for (auto &[filePath, entry] : m_translationUnits)
+        for (auto &[_, entry] : m_translationUnits)
         {
-            m_fileContents.erase(filePath);
             clang_disposeTranslationUnit(entry.tu);
             clang_disposeIndex(entry.index);
         }
@@ -157,13 +156,14 @@ std::vector<CXUnsavedFile> TranslationUnitStore::BuildUnsavedPool(
 void TranslationUnitStore::OnFileOpen(const std::string &filePath, const std::string &content)
 {
     logger()->trace("TranslationUnitStore::OnFileOpen - {}", filePath);
+    // Stored even if the file isn't on disk, formatting works on the content alone
+    m_fileContents[filePath] = content;
+
     if (!fs::exists(filePath))
     {
         logger()->error("File does not exist: {}", filePath);
         return;
     }
-
-    m_fileContents[filePath] = content;
 
     CXIndex index = clang_createIndex(excludeDeclsFromPCH, displayDiagnostics);
 

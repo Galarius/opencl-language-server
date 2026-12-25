@@ -23,6 +23,7 @@ struct LogName
     static std::string definition;
     static std::string typeDefinition;
     static std::string declaration;
+    static std::string formatting;
     static std::string jrpc;
     static std::string lsp;
 };

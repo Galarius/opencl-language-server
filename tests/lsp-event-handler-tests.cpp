@@ -15,6 +15,7 @@
 #include "definition-mock.hpp"
 #include "typedef-mock.hpp"
 #include "declaration-mock.hpp"
+#include "formatting-mock.hpp"
 #include "generator-mock.hpp"
 
 #include <gtest/gtest.h>
@@ -36,6 +37,7 @@ protected:
     std::shared_ptr<DefinitionMock> mockDefinition;
     std::shared_ptr<TypeDefinitionMock> mockTypeDefinition;
     std::shared_ptr<DeclarationMock> mockDeclaration;
+    std::shared_ptr<FormatterMock> mockFormatter;
     std::shared_ptr<GeneratorMock> mockGenerator;
     std::shared_ptr<ExitHandlerMock> mockExitHandler;
     std::shared_ptr<ILSPServerEventsHandler> handler;
@@ -49,6 +51,7 @@ protected:
         mockDefinition = std::make_shared<DefinitionMock>();
         mockTypeDefinition = std::make_shared<TypeDefinitionMock>();
         mockDeclaration = std::make_shared<DeclarationMock>();
+        mockFormatter = std::make_shared<FormatterMock>();
         mockGenerator = std::make_shared<GeneratorMock>();
         mockExitHandler = std::make_shared<ExitHandlerMock>();
 
@@ -57,7 +60,7 @@ protected:
         ON_CALL(*mockGenerator, GenerateID()).WillByDefault(::testing::Return("12345678"));
         ON_CALL(*mockDiagnostics, GetDevice()).WillByDefault(::testing::Return(device));
 
-        handler = CreateLSPEventsHandler(mockJsonRPC, mockStore, mockDiagnostics, mockCompletion, mockDefinition, mockTypeDefinition, mockDeclaration, mockGenerator, mockExitHandler);
+        handler = CreateLSPEventsHandler(mockJsonRPC, mockStore, mockDiagnostics, mockCompletion, mockDefinition, mockTypeDefinition, mockDeclaration, mockFormatter, mockGenerator, mockExitHandler);
     }
 
     std::tuple<std::string, std::string> GetTestSource() const
@@ -125,7 +128,8 @@ TEST_F(LSPTest, OnInitialize_shouldBuildResponse_andCallDiagnosticsSetters)
                 "configuration": {
                     "buildOptions": [ "-I", "/usr/local/include" ],
                     "maxNumberOfProblems": 10,
-                    "deviceID": 1
+                    "deviceID": 1,
+                    "formattingStyle": "Google"
                 }
             }
         },
@@ -149,7 +153,9 @@ TEST_F(LSPTest, OnInitialize_shouldBuildResponse_andCallDiagnosticsSetters)
                 },
                 "definitionProvider": true,
                 "typeDefinitionProvider": true,
-                "declarationProvider": true
+                "declarationProvider": true,
+                "documentFormattingProvider": true,
+                "documentRangeFormattingProvider": true
             }
         }
     })"_json;
@@ -159,6 +165,7 @@ TEST_F(LSPTest, OnInitialize_shouldBuildResponse_andCallDiagnosticsSetters)
         .Times(1);
     EXPECT_CALL(*mockDiagnostics, SetMaxProblemsCount(10)).Times(1);
     EXPECT_CALL(*mockDiagnostics, SetOpenCLDevice(1)).Times(1);
+    EXPECT_CALL(*mockFormatter, SetStyle("Google", "")).Times(1);
 
     handler->OnInitialize(testData);
     auto response = handler->GetNextResponse();
@@ -203,7 +210,9 @@ TEST_F(LSPTest, OnInitialize_withMissingConfigurationFields_shouldBuildResponse_
                 },
                 "definitionProvider": true,
                 "typeDefinitionProvider": true,
-                "declarationProvider": true
+                "declarationProvider": true,
+                "documentFormattingProvider": true,
+                "documentRangeFormattingProvider": true
             }
         }
     })"_json;
@@ -369,12 +378,15 @@ TEST_F(LSPTest, OnConfiguration_shouldUpdateSettings)
         "result": [
             ["-I", "/usr/local/include"],
             100,
-            1
+            1,
+            "LLVM",
+            null
         ]
     })"_json;
 
     EXPECT_CALL(*mockDiagnostics, SetBuildOptions(R"(["-I", "/usr/local/include"])"_json)).Times(1);
     EXPECT_CALL(*mockDiagnostics, SetMaxProblemsCount(100)).Times(1);
+    EXPECT_CALL(*mockFormatter, SetStyle("LLVM", "")).Times(1);
     EXPECT_CALL(*mockDiagnostics, SetOpenCLDevice(1)).Times(1);
 
     handler->OnConfiguration(data);
@@ -414,7 +426,9 @@ TEST_F(LSPTest, GetConfiguration_whenHasConfigurationCapability_shouldBuildRespo
             "items": [
                 {"section": "OpenCL.server.buildOptions"},
                 {"section": "OpenCL.server.maxNumberOfProblems"},
-                {"section": "OpenCL.server.deviceID"}
+                {"section": "OpenCL.server.deviceID"},
+                {"section": "OpenCL.server.formattingStyle"},
+                {"section": "OpenCL.server.formattingFallbackStyle"}
             ]
         }
     })"_json;
@@ -456,13 +470,16 @@ TEST_F(LSPTest, OnRespond_whenConfigurationRespond_shouldUpdateSettings)
         "result": [
             ["-I", "/usr/local/include"],
             100,
-            1
+            1,
+            "LLVM",
+            null
         ]
     })"_json;
 
     EXPECT_CALL(*mockGenerator, GenerateID()).Times(1);
     EXPECT_CALL(*mockDiagnostics, SetBuildOptions(R"(["-I", "/usr/local/include"])"_json)).Times(1);
     EXPECT_CALL(*mockDiagnostics, SetMaxProblemsCount(100)).Times(1);
+    EXPECT_CALL(*mockFormatter, SetStyle("LLVM", "")).Times(1);
     EXPECT_CALL(*mockDiagnostics, SetOpenCLDevice(1)).Times(1);
 
     handler->OnInitialize(initialData);
@@ -471,6 +488,87 @@ TEST_F(LSPTest, OnRespond_whenConfigurationRespond_shouldUpdateSettings)
     handler->GetNextResponse();
     handler->OnRespond(data);
     handler->OnRespond(data); // the second call shouldn't trigger settings update
+}
+
+TEST_F(LSPTest, OnRespond_whenFormattingSettingsAreNull_shouldKeepInitializationOptions)
+{
+    EXPECT_CALL(*mockGenerator, GenerateID()).WillOnce(::testing::Return("1"));
+    EXPECT_CALL(*mockFormatter, SetStyle("Google", "")).Times(2);
+
+    handler->OnInitialize(R"({"params": {
+        "capabilities": {"workspace": {"configuration": true}},
+        "initializationOptions": {"configuration": {"formattingStyle": "Google"}}}, "id": "0"})"_json);
+    handler->GetConfiguration();
+    handler->OnRespond(R"({"id": "1", "result": [null, null, null, null, null]})"_json);
+}
+
+// OnFormatting
+
+TEST_F(LSPTest, OnFormatting_shouldRespondWithEdits)
+{
+    EXPECT_CALL(*mockFormatter, Format(::testing::_, ::testing::Eq(std::nullopt)))
+        .WillOnce(::testing::Return(nlohmann::json::array()));
+
+    handler->OnFormatting(R"({"id": 1, "params": {"textDocument": {"uri": "kernel.cl"}}})"_json);
+
+    EXPECT_EQ(*handler->GetNextResponse(), R"({"id": 1, "result": []})"_json);
+}
+
+TEST_F(LSPTest, OnFormatting_withRange_shouldPassItToFormatter)
+{
+    std::optional<ocls::utils::Range> range;
+    EXPECT_CALL(*mockFormatter, Format)
+        .WillOnce(::testing::DoAll(::testing::SaveArg<1>(&range), ::testing::Return(nlohmann::json::array())));
+
+    handler->OnFormatting(
+        R"({"id": 1, "params": {"textDocument": {"uri": "kernel.cl"},
+            "range": {"start": {"line": 1, "character": 2}, "end": {"line": 3, "character": 4}}}})"_json);
+
+    ASSERT_TRUE(range.has_value());
+    EXPECT_EQ(range->start.line, 1u);
+    EXPECT_EQ(range->start.character, 2u);
+    EXPECT_EQ(range->end.line, 3u);
+    EXPECT_EQ(range->end.character, 4u);
+}
+
+TEST_F(LSPTest, OnFormatting_whenFormatterThrows_shouldReturnError)
+{
+    EXPECT_CALL(*mockFormatter, Format).WillOnce(::testing::Throw(std::runtime_error("Invalid style")));
+
+    handler->OnFormatting(R"({"id": 1, "params": {"textDocument": {"uri": "kernel.cl"}}})"_json);
+
+    const auto response = *handler->GetNextResponse();
+    EXPECT_EQ(response["id"], 1);
+    EXPECT_TRUE(response.contains("error"));
+    // Whether to show the error is up to the client
+    EXPECT_FALSE(handler->GetNextResponse().has_value());
+}
+
+// Failed requests
+
+TEST_F(LSPTest, OnDefinition_whenItThrows_shouldOnlyReturnError)
+{
+    EXPECT_CALL(*mockDefinition, GetDefinitions).WillOnce(::testing::Throw(std::runtime_error("Exception")));
+
+    handler->OnDefinition(
+        R"({"id": 1, "params": {"textDocument": {"uri": "kernel.cl"}, "position": {"line": 0, "character": 0}}})"_json);
+
+    const auto response = *handler->GetNextResponse();
+    EXPECT_EQ(response["id"], 1);
+    EXPECT_TRUE(response.contains("error"));
+    EXPECT_FALSE(handler->GetNextResponse().has_value());
+}
+
+TEST_F(LSPTest, OnCompletion_whenItThrows_shouldReturnError)
+{
+    EXPECT_CALL(*mockCompletion, GetCompletions).WillOnce(::testing::Throw(std::runtime_error("Exception")));
+
+    handler->OnCompletion(
+        R"({"id": 1, "params": {"textDocument": {"uri": "kernel.cl"}, "position": {"line": 0, "character": 0}}})"_json);
+
+    const auto response = *handler->GetNextResponse();
+    EXPECT_EQ(response["id"], 1);
+    EXPECT_TRUE(response.contains("error"));
 }
 
 // OnShutdown

@@ -10,6 +10,7 @@ set(sources
     typedef.cpp
     declaration.cpp
     translation.cpp
+    formatting.cpp
     location.cpp
 )
 list(TRANSFORM sources PREPEND "${PROJECT_SOURCE_DIR}/src/")
@@ -23,6 +24,7 @@ set(test_sources
     typedef-tests.cpp
     lsp-event-handler-tests.cpp
     utils-tests.cpp
+    formatting-tests.cpp
     main.cpp
 )
 set(libs GTest::gmock nlohmann_json::nlohmann_json spdlog::spdlog OpenCL::HeadersCpp uriparser::uriparser)

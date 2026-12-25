@@ -9,6 +9,8 @@
 - [x] [`textDocument/definition`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_definition)
 - [x] [`textDocument/typeDefinition`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_typeDefinition)
 - [x] [`textDocument/declaration`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_declaration)
+- [x] [`textDocument/formatting`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_formatting)
+- [x] [`textDocument/rangeFormatting`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_rangeFormatting)
 
 ## Prerequisites
 
@@ -18,7 +20,7 @@ OpenCL Language Server requires OpenCL Runtime [[Intel](https://software.intel.c
 
 ## Parameters
 
-You can configure diagnostics with `json-rpc` request during the intitialization:
+You can configure diagnostics and formatting with `json-rpc` request during the intitialization, for example:
 
 ```json
 {
@@ -30,12 +32,18 @@ You can configure diagnostics with `json-rpc` request during the intitialization
             "configuration": {
                 "buildOptions": [],
                 "deviceID": 0,
-                "maxNumberOfProblems": 127
+                "maxNumberOfProblems": 127,
+                "formattingStyle": "file",
+                "formattingFallbackStyle": "LLVM"
             }
         }
     }
 }
 ```
+
+A client that supports `workspace/configuration` may also provide them as the
+`OpenCL.server.buildOptions`, `OpenCL.server.maxNumberOfProblems`, `OpenCL.server.deviceID`,
+`OpenCL.server.formattingStyle` and `OpenCL.server.formattingFallbackStyle` settings.
 
 ### Options
 
@@ -45,6 +53,8 @@ You can configure diagnostics with `json-rpc` request during the intitialization
 | `deviceID` | Device ID or 0 (automatic selection) of the OpenCL device to be used for diagnostics. |
 | |  *Run `./opencl-language-server clinfo` to get information about available OpenCL devices including identifiers.* |
 | `maxNumberOfProblems` | Controls the maximum number of errors parsed by the language server. |
+| `formattingStyle` | Same values as the `-style` option of `clang-format`, or `Visual Studio`. Defaults to `file`. |
+| `formattingFallbackStyle` | Style used when `formattingStyle` is `file` and there is no `.clang-format` file. Defaults to `LLVM`. |
 
 ## CLI
 
@@ -71,6 +81,7 @@ SUBCOMMANDS:
   clinfo                      Show information about available OpenCL devices
   diagnostics                 Provides an OpenCL kernel diagnostics
   completion                  Provides an OpenCL kernel completions
+  formatting                  Formats an OpenCL kernel
   definition                  Resolves the definition location of a symbol at a given text
                               document position
   typedef                     Resolves the type definition location of a symbol at a given text 

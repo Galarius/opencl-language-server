@@ -74,6 +74,24 @@ private:
     bool json = false;
 };
 
+// FormattingSubCommand
+
+struct FormattingSubCommand final : public SubCommand
+{
+    explicit FormattingSubCommand(CLI::App& app);
+
+    int Execute() override;
+
+private:
+    std::string kernel;
+    std::string style;
+    std::string fallbackStyle;
+    uint32_t startLine = 0;
+    uint32_t endLine = 0;
+    bool json = false;
+    bool inPlace = false;
+};
+
 // LocationSubCommand
 
 /**

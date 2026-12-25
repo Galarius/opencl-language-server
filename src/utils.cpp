@@ -115,6 +115,65 @@ bool EndsWith(const std::string& str, const std::string& suffix)
     return str.size() >= suffix.size() && 0 == str.compare(str.size() - suffix.size(), suffix.size(), suffix);
 }
 
+// --- Text Position Helpers ---
+
+namespace {
+
+// UTF-16 code units contributed by one byte of UTF-8 text: the first byte of a character
+// counts for the whole character, the following (continuation) bytes count as 0.
+unsigned GetUTF16Length(char byte)
+{
+    const auto value = static_cast<unsigned char>(byte);
+    if ((value & 0xC0) == 0x80)
+    {
+        return 0;
+    }
+    return value >= 0xF0 ? 2 : 1;
+}
+
+} // namespace
+
+size_t PositionToOffset(const std::string& content, const std::vector<size_t>& lines, const Position& position)
+{
+    if (position.line >= lines.size())
+    {
+        return content.size();
+    }
+
+    size_t offset = lines[position.line];
+    size_t units = 0;
+    while (offset < content.size() && content[offset] != '\n' && content[offset] != '\r')
+    {
+        const unsigned length = GetUTF16Length(content[offset]);
+        if (length > 0 && units >= position.character)
+        {
+            break;
+        }
+        units += length;
+        ++offset;
+    }
+    return offset;
+}
+
+Position PositionCursor::MoveTo(size_t offset)
+{
+    for (; m_offset < offset; ++m_offset)
+    {
+        const char byte = m_content[m_offset];
+        const bool isCRLF = byte == '\r' && m_offset + 1 < m_content.size() && m_content[m_offset + 1] == '\n';
+        if (byte == '\n' || (byte == '\r' && !isCRLF))
+        {
+            ++m_position.line;
+            m_position.character = 0;
+        }
+        else
+        {
+            m_position.character += GetUTF16Length(byte);
+        }
+    }
+    return m_position;
+}
+
 // --- File Helpers ---
 
 std::string UriToFilePath(const std::string& uri, bool isUnix)
@@ -154,7 +213,7 @@ std::string UriToFilePath(const std::string& uri)
 std::optional<std::string> ReadFileContent(const std::string& fileName)
 {
     std::string content;
-    std::ifstream file(fileName);
+    std::ifstream file(fileName, std::ios::binary);
     if (file.is_open())
     {
         std::stringstream buffer;
