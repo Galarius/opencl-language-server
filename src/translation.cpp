@@ -6,11 +6,14 @@
 //
 
 #include "translation.hpp"
+#include "files.hpp"
 #include "log.hpp"
 #include "utils.hpp"
 #include "version.hpp"
 
 #include <clang-c/Index.h>
+#include <llvm/ADT/SmallString.h>
+#include <llvm/Support/Path.h>
 #include <filesystem>
 #include <fstream>
 #include <unordered_map>
@@ -44,6 +47,24 @@ struct TranslationUnitEntry
     CXIndex index;
 };
 
+// A directory that other users can't write to
+std::optional<fs::path> GetUserCacheDir()
+{
+    llvm::SmallString<256> path;
+    if (!llvm::sys::path::cache_directory(path))
+    {
+        return std::nullopt;
+    }
+    // LLVM returns UTF-8, which is not what a narrow string means to \\c fs::path on Windows
+    auto cacheDir = fs::u8path(path.str().str());
+    // An empty or relative XDG_CACHE_HOME would put the files under the working directory
+    if (!cacheDir.is_absolute())
+    {
+        return std::nullopt;
+    }
+    return cacheDir;
+}
+
 } // namespace
 
 namespace ocls {
@@ -54,7 +75,6 @@ public:
     ~TranslationUnitStore() override
     {
         DestroyTranslationUnits();
-        DeleteCache();
     }
 
     void OnFileOpen(const std::string &filePath, const std::string &content) override;
@@ -69,13 +89,13 @@ public:
 
 private:
     void DestroyTranslationUnits() noexcept;
-    void DeleteCache() noexcept;
 
     std::vector<CXUnsavedFile> BuildUnsavedPool(const std::string &filePath, const std::string &content);
 
 private:
-    std::optional<fs::path> m_cacheDir;
     std::optional<fs::path> m_headersDir;
+    // Headers that are available in \c m_headersDir
+    std::vector<std::string> m_headers;
     std::vector<std::string> m_args;
     std::unordered_map<std::string, std::string> m_fileContents;
     std::unordered_map<std::string, TranslationUnitEntry> m_translationUnits;
@@ -97,49 +117,54 @@ void TranslationUnitStore::DestroyTranslationUnits() noexcept
     {}
 }
 
+// The headers are shared by every process of the same version and are kept after exit,
+// as other processes and editors may be using them
 void TranslationUnitStore::SaveHeaders()
 {
-#if defined(__APPLE__)
-    auto temp = fs::temp_directory_path() / "com.galarius.opencl-language-server";
-#else
-    auto temp = fs::temp_directory_path() / "opencl-language-server";
-#endif
-    auto headersDir = temp / version / "headers";
-
-    logger()->debug("Using cache dir: {}", temp.string());
-    fs::create_directories(headersDir);
-    // Unpack embedded headers onto the disk if they don't exist yet
-    const auto &header_map = resources::get_headers();
-    for (const auto &[filename, contents] : header_map)
+    const auto cacheDir = GetUserCacheDir();
+    if (!cacheDir)
     {
-        fs::path targetFilePath = fs::path(headersDir) / filename;
-        if (!fs::exists(targetFilePath))
+        logger()->error("Unable to find the cache directory of the user");
+        return;
+    }
+
+    const auto root = *cacheDir / "opencl-language-server";
+    const auto headersDir = root / version / "headers";
+    std::error_code error;
+    fs::create_directories(headersDir, error);
+    if (error)
+    {
+        logger()->error("Unable to create the headers directory '{}': {}", headersDir.u8string(), error.message());
+        return;
+    }
+
+    logger()->debug("Using cache dir: {}", root.u8string());
+    m_headers.clear();
+    for (const auto &[filename, contents] : resources::get_headers())
+    {
+        const auto path = headersDir / filename;
+        const std::string_view expected(contents.data(), contents.size());
+        // A missing, truncated or modified header is written anew. Only a regular file
+        // of the expected size is worth reading.
+        const bool isUpToDate = fs::is_regular_file(fs::symlink_status(path, error)) &&
+                                fs::file_size(path, error) == expected.size() &&
+                                utils::ReadFileContent(path) == expected;
+        if (!isUpToDate)
         {
-            std::ofstream file(targetFilePath, std::ios::binary);
-            if (file.is_open())
+            try
             {
-                file.write(contents.data(), contents.size());
+                WriteFileAtomically(path.u8string(), expected);
+            }
+            catch (const std::exception &err)
+            {
+                logger()->error(err.what());
+                continue;
             }
         }
+        m_headers.push_back(filename);
     }
 
-    m_cacheDir = temp;
     m_headersDir = headersDir;
-}
-
-void TranslationUnitStore::DeleteCache() noexcept
-{
-    try
-    {
-        if (m_cacheDir && fs::exists(*m_cacheDir))
-        {
-            auto cacheDir = m_cacheDir.value();
-            logger()->debug("Deleting cache dir {}", cacheDir.string());
-            fs::remove_all(cacheDir);
-        }
-    }
-    catch (...)
-    {}
 }
 
 std::vector<CXUnsavedFile> TranslationUnitStore::BuildUnsavedPool(
@@ -265,9 +290,9 @@ void TranslationUnitStore::SetTranslationOptions(const std::vector<std::string> 
 
     if (m_headersDir)
     {
-        m_args.push_back("-I" + m_headersDir.value().string());
-        const auto &headers = resources::get_headers();
-        for (const auto &[filename, _] : headers)
+        // libclang expects UTF-8
+        m_args.push_back("-I" + m_headersDir.value().u8string());
+        for (const auto &filename : m_headers)
         {
             m_args.push_back("-include");
             m_args.push_back(filename);
