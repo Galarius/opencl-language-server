@@ -392,34 +392,25 @@ void LSPServerEventsHandler::BuildDiagnosticsRespond(
 nlohmann::json LSPServerEventsHandler::BuildDefinitionRespond(const json &data, bool typeDefinition)
 {
     nlohmann::json result = nlohmann::json::array();
-    try
+    auto uri = GetNestedValue(data, {"params", "textDocument", "uri"});
+    auto character = GetNestedValue(data, {"params", "position", "character"});
+    auto line = GetNestedValue(data, {"params", "position", "line"});
+    if (uri && character && line)
     {
-        auto uri = GetNestedValue(data, {"params", "textDocument", "uri"});
-        auto character = GetNestedValue(data, {"params", "position", "character"});
-        auto line = GetNestedValue(data, {"params", "position", "line"});
-        if (uri && character && line)
-        {
-            const auto filePath = utils::UriToFilePath(*uri);
-            // Convert zero-based values to one-based
-            const unsigned lineno = static_cast<unsigned>(*line) + 1;
-            const unsigned columnno = static_cast<unsigned>(*character) + 1;
-            auto targets = typeDefinition 
-                         ? m_typeDefinition->GetTypeDefinitions(filePath, lineno, columnno) 
-                         : m_definition->GetDefinitions(filePath, lineno, columnno);
-            const bool hasLinkSupport = typeDefinition ? m_capabilities.hasTypeDefinitionLinkSupport : m_capabilities.hasDefinitionLinkSupport;
-            for (const auto &target : targets) {
-                // a. LocationLink — richer, includes target's full range + narrow selection range
-                // b. Location — the pre-3.14 plain form; use the narrow selection
-                //    range since plain Location has no room for a separate full range.
-                result.emplace_back(target.toJson(hasLinkSupport));
-            }
+        const auto filePath = utils::UriToFilePath(*uri);
+        // Convert zero-based values to one-based
+        const unsigned lineno = static_cast<unsigned>(*line) + 1;
+        const unsigned columnno = static_cast<unsigned>(*character) + 1;
+        auto targets = typeDefinition 
+                     ? m_typeDefinition->GetTypeDefinitions(filePath, lineno, columnno) 
+                     : m_definition->GetDefinitions(filePath, lineno, columnno);
+        const bool hasLinkSupport = typeDefinition ? m_capabilities.hasTypeDefinitionLinkSupport : m_capabilities.hasDefinitionLinkSupport;
+        for (const auto &target : targets) {
+            // a. LocationLink — richer, includes target's full range + narrow selection range
+            // b. Location — the pre-3.14 plain form; use the narrow selection
+            //    range since plain Location has no room for a separate full range.
+            result.emplace_back(target.toJson(hasLinkSupport));
         }
-    }
-    catch (std::exception &err)
-    {
-        auto msg = std::string("Failed to get definition: ") + err.what();
-        logger()->error(msg);
-        m_jrpc->WriteError(JRPCErrorCode::InternalError, msg);
     }
     return result;
 }
@@ -427,29 +418,20 @@ nlohmann::json LSPServerEventsHandler::BuildDefinitionRespond(const json &data, 
 nlohmann::json LSPServerEventsHandler::BuildDeclarationRespond(const json &data)
 {
     nlohmann::json result = nlohmann::json::array();
-    try
+    auto uri = GetNestedValue(data, {"params", "textDocument", "uri"});
+    auto character = GetNestedValue(data, {"params", "position", "character"});
+    auto line = GetNestedValue(data, {"params", "position", "line"});
+    if (uri && character && line)
     {
-        auto uri = GetNestedValue(data, {"params", "textDocument", "uri"});
-        auto character = GetNestedValue(data, {"params", "position", "character"});
-        auto line = GetNestedValue(data, {"params", "position", "line"});
-        if (uri && character && line)
+        const auto filePath = utils::UriToFilePath(*uri);
+        // Convert zero-based values to one-based
+        const unsigned lineno = static_cast<unsigned>(*line) + 1;
+        const unsigned columnno = static_cast<unsigned>(*character) + 1;
+        auto targets = m_declaration->GetDeclarations(filePath, lineno, columnno);
+        for (const auto &target : targets)
         {
-            const auto filePath = utils::UriToFilePath(*uri);
-            // Convert zero-based values to one-based
-            const unsigned lineno = static_cast<unsigned>(*line) + 1;
-            const unsigned columnno = static_cast<unsigned>(*character) + 1;
-            auto targets = m_declaration->GetDeclarations(filePath, lineno, columnno);
-            for (const auto &target : targets)
-            {
-                result.emplace_back(target.toJson(m_capabilities.hasDeclarationLinkSupport));
-            }
+            result.emplace_back(target.toJson(m_capabilities.hasDeclarationLinkSupport));
         }
-    }
-    catch (std::exception &err)
-    {
-        auto msg = std::string("Failed to get declaration: ") + err.what();
-        logger()->error(msg);
-        m_jrpc->WriteError(JRPCErrorCode::InternalError, msg);
     }
     return result;
 }
@@ -491,7 +473,7 @@ void LSPServerEventsHandler::BuildCompletionRespond(const json &data)
     {
         auto msg = std::string("Failed to get completion: ") + err.what();
         logger()->error(msg);
-        m_jrpc->WriteError(JRPCErrorCode::InternalError, msg);
+        WriteErrorResponse(data, msg);
     }
 }
 
@@ -520,7 +502,7 @@ void LSPServerEventsHandler::ResolveCompletion(const json &data)
     {
         auto msg = std::string("Failed to resolve completion: ") + err.what();
         logger()->error(msg);
-        m_jrpc->WriteError(JRPCErrorCode::InternalError, msg);
+        WriteErrorResponse(data, msg);
     }
 }
 
@@ -578,22 +560,49 @@ void LSPServerEventsHandler::OnTextClose(const json &data)
 void LSPServerEventsHandler::OnDefinition(const json &data)
 {
     logger()->trace("Received 'definition' message");
-    nlohmann::json result = BuildDefinitionRespond(data, false);
-    m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    try
+    {
+        nlohmann::json result = BuildDefinitionRespond(data, false);
+        m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    }
+    catch (std::exception &err)
+    {
+        auto msg = std::string("Failed to get definition: ") + err.what();
+        logger()->error(msg);
+        WriteErrorResponse(data, msg);
+    }
 }
 
 void LSPServerEventsHandler::OnTypeDefinition(const json &data)
 {
     logger()->trace("Received 'typeDefinition' message");
-    nlohmann::json result = BuildDefinitionRespond(data, true);
-    m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    try
+    {
+        nlohmann::json result = BuildDefinitionRespond(data, true);
+        m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    }
+    catch (std::exception &err)
+    {
+        auto msg = std::string("Failed to get definition: ") + err.what();
+        logger()->error(msg);
+        WriteErrorResponse(data, msg);
+    }
 }
 
 void LSPServerEventsHandler::OnDeclaration(const json &data)
 {
     logger()->trace("Received 'declaration' message");
-    nlohmann::json result = BuildDeclarationRespond(data);
-    m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    try
+    {
+        nlohmann::json result = BuildDeclarationRespond(data);
+        m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    }
+    catch (std::exception &err)
+    {
+        auto msg = std::string("Failed to get declaration: ") + err.what();
+        logger()->error(msg);
+        WriteErrorResponse(data, msg);
+    }
 }
 
 // Handles both 'textDocument/formatting' and 'textDocument/rangeFormatting'
