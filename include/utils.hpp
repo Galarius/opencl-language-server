@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <numeric>
@@ -64,6 +65,42 @@ inline std::string FormatVector(const std::vector<std::string>& vec)
     }
     return buffer;
 }
+
+// --- Text Position Helpers ---
+
+// A position as LSP defines it: the line is 0-based, the character is counted in UTF-16 code units
+struct Position
+{
+    size_t line = 0;
+    size_t character = 0;
+};
+
+struct Range
+{
+    Position start;
+    Position end;
+};
+
+// \c lines are the offsets of the first byte of every line of \c content.
+// A position past the end of a line or of the content is clamped to it.
+size_t PositionToOffset(const std::string& content, const std::vector<size_t>& lines, const Position& position);
+
+// Converts byte offsets to positions in a single pass over the content,
+// so the offsets must be passed in non-decreasing order.
+class PositionCursor
+{
+public:
+    explicit PositionCursor(const std::string& content) 
+        : m_content {content} 
+    {}
+
+    Position MoveTo(size_t offset);
+
+private:
+    const std::string& m_content;
+    size_t m_offset = 0;
+    Position m_position;
+};
 
 // --- File Helpers ---
 

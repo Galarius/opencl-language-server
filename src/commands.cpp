@@ -14,9 +14,20 @@
 #include "definition.hpp"
 #include "typedef.hpp"
 #include "declaration.hpp"
+#include "formatting.hpp"
+
+#include <llvm/Support/Error.h>
+#include <llvm/Support/raw_ostream.h>
 
 #include <filesystem>
+#include <fstream>
 #include <list>
+
+#if defined(WIN32)
+    #include <fcntl.h>
+    #include <io.h>
+    #include <stdio.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -45,6 +56,27 @@ std::list<const char*> clVersions = {
     "CLC++1.0",
     "clc++2021",
     "CLC++2021"};
+
+// Replaces the content atomically, like `clang-format -i` does
+void OverwriteFile(const std::string& fileName, const std::string& content)
+{
+    // Write to the target of a symlink, so that the link itself is kept
+    const auto path = fs::canonical(fileName);
+    const auto permissions = fs::status(path).permissions();
+    auto error = llvm::writeToOutput(path.string(), 
+        [&content](llvm::raw_ostream& stream) {
+            stream << content;
+            return llvm::Error::success();
+        });
+
+    if (error)
+    {
+        throw std::runtime_error(llvm::toString(std::move(error)));
+    }
+
+    fs::permissions(path, permissions);
+}
+
 } // namespace
 
 namespace ocls {
@@ -259,6 +291,110 @@ int CompletionSubCommand::Execute()
     catch (std::exception& err)
     {
         std::cerr << "Failed to get completion: " << err.what() << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    return EXIT_SUCCESS;
+}
+
+// FormattingSubCommand
+
+FormattingSubCommand::FormattingSubCommand(CLI::App& app)
+    : SubCommand(app, "formatting", "Formats an OpenCL kernel")
+{
+    auto jsonFlag = cmd->add_flag("-j,--json", json, "Print text edits in JSON format instead of the formatted kernel");
+    cmd->add_flag("-i,--in-place", inPlace, "Overwrite the kernel file instead of printing the result")
+       ->excludes(jsonFlag);
+    cmd->add_option("-k,--kernel", kernel, "Path to a kernel file")
+       ->required(true);
+    cmd->add_option("--style", style, "Same values as 'clang-format --style', or 'Visual Studio'. Default: file");
+    cmd->add_option("--fallback-style", fallbackStyle, "Style used when there is no .clang-format file. Default: LLVM");
+
+    auto start = cmd->add_option("--start-line", startLine, "First line to format (1-based)")
+                    ->check(CLI::PositiveNumber);
+    auto end = cmd->add_option("--end-line", endLine, "Last line to format (1-based)")
+                    ->check(CLI::PositiveNumber);
+    start->needs(end);
+    end->needs(start);
+}
+
+int FormattingSubCommand::Execute()
+{
+    if (!fs::exists(kernel))
+    {
+        std::cerr << "Kernel file '" << kernel << "' does not exist" << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    // Folders, pipes and devices are not something to format
+    if (!fs::is_regular_file(kernel))
+    {
+        std::cerr << "'" << kernel << "' is not a regular file" << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    // Replacing the file only needs access to its folder, so check the file itself.
+    // Opening for appending leaves the content as it is.
+    if (inPlace && !std::ofstream(kernel, std::ios::app).is_open())
+    {
+        std::cerr << "Kernel file '" << kernel << "' is not writable" << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    if (endLine < startLine)
+    {
+        std::cerr << "--end-line must not be less than --start-line" << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    auto content = utils::ReadFileContent(kernel);
+    if (!content.has_value())
+    {
+        return EXIT_FAILURE;
+    }
+
+    try
+    {
+        auto store = CreateTranslationUnitStore();
+        auto formatter = CreateFormatter(store);
+        formatter->SetStyle(style, fallbackStyle);
+
+        std::optional<utils::Range> range;
+        if (startLine > 0)
+        {
+            // 0-based, ends at the beginning of the line after the last one
+            range = utils::Range {{startLine - 1, 0}, {endLine, 0}};
+        }
+
+        store->OnFileOpen(kernel, *content);
+        if (json)
+        {
+            std::cout << formatter->Format(kernel, range).dump(4) << std::endl;
+        }
+        else if (const auto text = formatter->FormatText(kernel, range))
+        {
+            if (inPlace)
+            {
+                // Don't touch the file if there is nothing to change
+                if (*text != *content)
+                {
+                    OverwriteFile(kernel, *text);
+                }
+            }
+            else
+            {
+#if defined(WIN32)
+                // Keep the line endings of the kernel as they are
+                _setmode(_fileno(stdout), _O_BINARY);
+#endif
+                std::cout << *text << std::flush;
+            }
+        }
+        store->OnFileClose(kernel);
+    }
+    catch (std::exception& err)
+    {
+        std::cerr << "Failed to format: " << err.what() << std::endl;
         return EXIT_FAILURE;
     }
 

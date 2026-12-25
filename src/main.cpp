@@ -103,6 +103,7 @@ int main(int argc, char* argv[])
         std::make_shared<CLInfoSubCommand>(app),
         std::make_shared<DiagnosticsSubCommand>(app),
         std::make_shared<CompletionSubCommand>(app),
+        std::make_shared<FormattingSubCommand>(app),
         MakeDefinitionSubCommand(app),
         MakeDeclarationSubCommand(app),
         MakeTypeDefinitionSubCommand(app)};
@@ -148,9 +149,10 @@ int main(int argc, char* argv[])
         auto definition = CreateDefinition(store);
         auto typeDefinition = CreateTypeDefinition(store);
         auto declaration = CreateDeclaration(store);
+        auto formatter = CreateFormatter(store);
         store->SaveHeaders();
         store->SetTranslationOptions(options);
-        server = CreateLSPServer(jrpc, store, diagnostics, completion, definition, typeDefinition, declaration);
+        server = CreateLSPServer(jrpc, store, diagnostics, completion, definition, typeDefinition, declaration, formatter);
         result = server->Run();
     } while (false);
 
