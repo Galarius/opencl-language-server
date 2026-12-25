@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <functional>
 #include <fstream>
 #include <iomanip>
@@ -223,6 +224,35 @@ std::string UriToFilePath(const std::string& uri)
     return UriToFilePath(uri, false);
 #else
     return UriToFilePath(uri, true);
+#endif
+}
+
+std::string FilePathToUri(const std::string& path, bool isUnix)
+{
+    // The longest result, as documented by uriparser
+    std::string uri(8 + 3 * path.length() + 1, '\0');
+    // uriparser only takes "\\" for a separator of Windows paths, which may use "/" as well
+    std::string native = path;
+    if (!isUnix)
+    {
+        std::replace(native.begin(), native.end(), '/', '\\');
+    }
+    const int result = isUnix ? uriUnixFilenameToUriStringA(native.c_str(), uri.data())
+                              : uriWindowsFilenameToUriStringA(native.c_str(), uri.data());
+    if (result != URI_SUCCESS)
+    {
+        throw std::runtime_error("Failed to convert filename to URI.");
+    }
+    uri.resize(std::strlen(uri.c_str()));
+    return uri;
+}
+
+std::string FilePathToUri(const std::string& path)
+{
+#if defined(WIN32)
+    return FilePathToUri(path, false);
+#else
+    return FilePathToUri(path, true);
 #endif
 }
 

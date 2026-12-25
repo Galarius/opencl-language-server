@@ -7,6 +7,7 @@
 
 #include "typedef.hpp"
 #include "translation.hpp"
+#include "utils.hpp"
 #include "log.hpp"
 
 #include <gtest/gtest.h>
@@ -23,7 +24,7 @@ namespace fs = std::filesystem;
 namespace {
 
 const std::string TEST_FIXTURE_DIR = fs::path(__FILE__).parent_path().string() + "/fixtures";
-const std::string KERNEL_FILE = TEST_FIXTURE_DIR + "/kernel.cl";
+const std::string KERNEL_FILE = (fs::path(TEST_FIXTURE_DIR) / "kernel.cl").make_preferred().string();
 // 0-based, as in LSP. Editor line 48: "    return color;"
 const ocls::utils::Position position {47, 13};
 
@@ -65,7 +66,7 @@ TEST_F(TypeDefinitionTest, TypeDefinitionAtFunctionCall)
     ASSERT_GT(results.size(), 0);
 
     auto r = results.front();
-    ASSERT_EQ(r.uri, KERNEL_FILE);
+    ASSERT_EQ(r.uri, ocls::utils::FilePathToUri(KERNEL_FILE));
     ASSERT_EQ(r.range.start.line, 5);
     ASSERT_EQ(r.range.start.character, 8);
     ASSERT_EQ(r.range.end.line, 5);
