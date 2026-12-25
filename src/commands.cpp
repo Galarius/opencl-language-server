@@ -15,9 +15,7 @@
 #include "typedef.hpp"
 #include "declaration.hpp"
 #include "formatting.hpp"
-
-#include <llvm/Support/Error.h>
-#include <llvm/Support/raw_ostream.h>
+#include "files.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -63,17 +61,7 @@ void OverwriteFile(const std::string& fileName, const std::string& content)
     // Write to the target of a symlink, so that the link itself is kept
     const auto path = fs::canonical(fileName);
     const auto permissions = fs::status(path).permissions();
-    auto error = llvm::writeToOutput(path.string(), 
-        [&content](llvm::raw_ostream& stream) {
-            stream << content;
-            return llvm::Error::success();
-        });
-
-    if (error)
-    {
-        throw std::runtime_error(llvm::toString(std::move(error)));
-    }
-
+    ocls::WriteFileAtomically(path.string(), content);
     fs::permissions(path, permissions);
 }
 

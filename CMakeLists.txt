@@ -82,6 +82,7 @@ set(headers
     typedef.hpp
     formatting.hpp
     line_offsets.hpp
+    files.hpp
     location.hpp
     commands.hpp
     jsonrpc.hpp
@@ -99,6 +100,7 @@ set(sources
     typedef.cpp
     formatting.cpp
     line_offsets.cpp
+    files.cpp
     location.cpp
     commands.cpp
     jsonrpc.cpp
