@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -115,7 +116,7 @@ std::string UriToFilePath(const std::string& uri, bool isUnix);
 
 std::string UriToFilePath(const std::string& uri);
 
-std::optional<std::string> ReadFileContent(const std::string& fileName);
+std::optional<std::string> ReadFileContent(const std::filesystem::path& fileName);
 
 // --- CRC32 ---
 

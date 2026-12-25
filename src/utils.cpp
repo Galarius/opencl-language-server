@@ -226,7 +226,7 @@ std::string UriToFilePath(const std::string& uri)
 #endif
 }
 
-std::optional<std::string> ReadFileContent(const std::string& fileName)
+std::optional<std::string> ReadFileContent(const std::filesystem::path& fileName)
 {
     std::string content;
     std::ifstream file(fileName, std::ios::binary);
@@ -239,7 +239,7 @@ std::optional<std::string> ReadFileContent(const std::string& fileName)
     }
     else
     {
-        spdlog::error("Unable to open file '{}'", fileName);
+        spdlog::error("Unable to open file '{}'", fileName.u8string());
         return std::nullopt;
     }
     return content;
