@@ -99,7 +99,7 @@ private:
  and ITypeDefinition::GetTypeDefinitions.
  */
 using LocationResolver =
-    std::function<std::vector<Location>(const std::string& filePath, unsigned line, unsigned column)>;
+    std::function<std::vector<Location>(const std::string& filePath, const utils::Position& position)>;
 
 /**
  A factory that, given a translation unit store, builds a LocationResolver

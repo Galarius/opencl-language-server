@@ -6,6 +6,7 @@
 //
 
 #include "definition.hpp"
+#include "location.hpp"
 #include "log.hpp"
 
 #include <clang-c/Index.h>
@@ -54,7 +55,7 @@ public:
     explicit Definition(std::shared_ptr<ITranslationUnitStore> store) : m_store(std::move(store)) {}
 
     std::vector<Location> GetDefinitions(
-        const std::string &filePath, unsigned lineno, unsigned columnno) override;
+        const std::string &filePath, const utils::Position &position) override;
 
 private:
     std::vector<CXCursor> FindDefinitions(CXTranslationUnit tu, CXCursor target);
@@ -75,9 +76,10 @@ std::vector<CXCursor> Definition::FindDefinitions(CXTranslationUnit tu, CXCursor
 }
 
 std::vector<Location> Definition::GetDefinitions(
-    const std::string &filePath, unsigned lineno, unsigned columnno)
+    const std::string &filePath, const utils::Position &position)
 {
-    logger()->debug("Get definitions for {}:{}:{}", filePath, lineno, columnno);
+    logger()->debug(
+        "Get definitions for {}, position (0-based, UTF-16) {}:{}", filePath, position.line, position.character);
 
     CXTranslationUnit translationUnit = m_store->GetTranslationUnit(filePath);
     if (!translationUnit)
@@ -92,11 +94,11 @@ std::vector<Location> Definition::GetDefinitions(
         return {};
     }
 
-    CXSourceLocation loc = clang_getLocation(translationUnit, file, lineno, columnno);
+    CXSourceLocation loc = GetSourceLocation(translationUnit, file, position);
     CXCursor cursor = clang_getCursor(translationUnit, loc);
     if (clang_Cursor_isNull(cursor))
     {
-        logger()->debug("No cursor found at {}:{}:{}", filePath, lineno, columnno);
+        logger()->debug("No cursor found at {}:{}:{}", filePath, position.line, position.character);
         return {};
     }
 
@@ -132,7 +134,7 @@ std::vector<Location> Definition::GetDefinitions(
 
     if (locations.empty())
     {
-        logger()->debug("No definitions found for {}:{}:{}", filePath, lineno, columnno);
+        logger()->debug("No definitions found for {}:{}:{}", filePath, position.line, position.character);
     }
 
     return locations;

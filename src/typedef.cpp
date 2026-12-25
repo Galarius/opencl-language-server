@@ -6,6 +6,7 @@
 //
 
 #include "typedef.hpp"
+#include "location.hpp"
 #include "log.hpp"
 
 #include <clang-c/Index.h>
@@ -64,16 +65,17 @@ public:
     explicit TypeDefinition(std::shared_ptr<ITranslationUnitStore> store) 
         : m_store(std::move(store)) {}
 
-    std::vector<Location> GetTypeDefinitions(const std::string &filePath, unsigned lineno, unsigned columnno) override;
+    std::vector<Location> GetTypeDefinitions(const std::string &filePath, const utils::Position &position) override;
 
 private:
     std::shared_ptr<ITranslationUnitStore> m_store;
 };
 
 std::vector<Location> TypeDefinition::GetTypeDefinitions(
-    const std::string &filePath, unsigned lineno, unsigned columnno)
+    const std::string &filePath, const utils::Position &position)
 {
-    logger()->debug("Get type definition for {}:{}:{}", filePath, lineno, columnno);
+    logger()->debug(
+        "Get type definition for {}, position (0-based, UTF-16) {}:{}", filePath, position.line, position.character);
 
     CXTranslationUnit translationUnit = m_store->GetTranslationUnit(filePath);
     if (!translationUnit)
@@ -89,11 +91,11 @@ std::vector<Location> TypeDefinition::GetTypeDefinitions(
         return {};
     }
 
-    CXSourceLocation loc = clang_getLocation(translationUnit, file, lineno, columnno);
+    CXSourceLocation loc = GetSourceLocation(translationUnit, file, position);
     CXCursor cursor = clang_getCursor(translationUnit, loc);
     if (clang_Cursor_isNull(cursor))
     {
-        logger()->debug("No cursor found at {}:{}:{}", filePath, lineno, columnno);
+        logger()->debug("No cursor found at {}:{}:{}", filePath, position.line, position.character);
         return {};
     }
 
@@ -103,7 +105,7 @@ std::vector<Location> TypeDefinition::GetTypeDefinitions(
     CXCursor typeDecl = clang_getTypeDeclaration(type);
     if (clang_Cursor_isNull(typeDecl))
     {
-        logger()->debug("No declaration found for type of symbol at {}:{}:{}", filePath, lineno, columnno);
+        logger()->debug("No declaration found for type of symbol at {}:{}:{}", filePath, position.line, position.character);
         return {};
     }
 
@@ -112,7 +114,7 @@ std::vector<Location> TypeDefinition::GetTypeDefinitions(
     auto location = MakeLocation(typeDecl);
     if (!location)
     {
-        logger()->debug("Unable to resolve type definition location for {}:{}:{}", filePath, lineno, columnno);
+        logger()->debug("Unable to resolve type definition location for {}:{}:{}", filePath, position.line, position.character);
         return {};
     }
 

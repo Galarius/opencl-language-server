@@ -15,6 +15,7 @@
 #include <numeric>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ocls::utils {
@@ -80,6 +81,12 @@ struct Range
     Position start;
     Position end;
 };
+
+// UTF-16 code units in UTF-8 text
+size_t GetUTF16Length(std::string_view text);
+
+// Bytes that \c units UTF-16 code units take at the start of \c text, up to the end of its first line
+size_t GetUTF8Length(std::string_view text, size_t units);
 
 // \c lines are the offsets of the first byte of every line of \c content.
 // A position past the end of a line or of the content is clamped to it.

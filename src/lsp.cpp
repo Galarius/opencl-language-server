@@ -41,15 +41,17 @@ std::optional<nlohmann::json> GetNestedValue(const nlohmann::json &j, const std:
     return *current;
 }
 
+ocls::utils::Position ParsePosition(const json &position)
+{
+    return {
+        position.at("line").get<size_t>(),
+        position.at("character").get<size_t>()
+    };
+}
+
 ocls::utils::Range ParseRange(const json &range)
 {
-    const auto parse = [](const json &position) {
-        return ocls::utils::Position {
-            position.at("line").get<size_t>(), 
-            position.at("character").get<size_t>()
-        };
-    };
-    return {parse(range.at("start")), parse(range.at("end"))};
+    return {ParsePosition(range.at("start")), ParsePosition(range.at("end"))};
 }
 
 } // namespace
@@ -398,12 +400,10 @@ nlohmann::json LSPServerEventsHandler::BuildDefinitionRespond(const json &data, 
     if (uri && character && line)
     {
         const auto filePath = utils::UriToFilePath(*uri);
-        // Convert zero-based values to one-based
-        const unsigned lineno = static_cast<unsigned>(*line) + 1;
-        const unsigned columnno = static_cast<unsigned>(*character) + 1;
+        const utils::Position position {line->get<size_t>(), character->get<size_t>()};
         auto targets = typeDefinition 
-                     ? m_typeDefinition->GetTypeDefinitions(filePath, lineno, columnno) 
-                     : m_definition->GetDefinitions(filePath, lineno, columnno);
+                     ? m_typeDefinition->GetTypeDefinitions(filePath, position) 
+                     : m_definition->GetDefinitions(filePath, position);
         const bool hasLinkSupport = typeDefinition ? m_capabilities.hasTypeDefinitionLinkSupport : m_capabilities.hasDefinitionLinkSupport;
         for (const auto &target : targets) {
             // a. LocationLink — richer, includes target's full range + narrow selection range
@@ -424,10 +424,8 @@ nlohmann::json LSPServerEventsHandler::BuildDeclarationRespond(const json &data)
     if (uri && character && line)
     {
         const auto filePath = utils::UriToFilePath(*uri);
-        // Convert zero-based values to one-based
-        const unsigned lineno = static_cast<unsigned>(*line) + 1;
-        const unsigned columnno = static_cast<unsigned>(*character) + 1;
-        auto targets = m_declaration->GetDeclarations(filePath, lineno, columnno);
+        const utils::Position position {line->get<size_t>(), character->get<size_t>()};
+        auto targets = m_declaration->GetDeclarations(filePath, position);
         for (const auto &target : targets)
         {
             result.emplace_back(target.toJson(m_capabilities.hasDeclarationLinkSupport));
@@ -450,10 +448,8 @@ void LSPServerEventsHandler::BuildCompletionRespond(const json &data)
         if (uri && character && line)
         {
             const auto filePath = utils::UriToFilePath(*uri);
-            const unsigned lineno = static_cast<unsigned>(*line);
-            const unsigned columnno = static_cast<unsigned>(*character);
-            // Convert zero-based values to one-based
-            auto completions = m_completion->GetCompletions(filePath, lineno + 1, columnno + 1);
+            const utils::Position position {line->get<size_t>(), character->get<size_t>()};
+            auto completions = m_completion->GetCompletions(filePath, position);
 
             for (auto &item : completions)
             {

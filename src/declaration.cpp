@@ -6,6 +6,7 @@
 //
 
 #include "declaration.hpp"
+#include "location.hpp"
 #include "log.hpp"
 
 #include <clang-c/Index.h>
@@ -26,15 +27,16 @@ class Declaration final : public IDeclaration
 public:
     explicit Declaration(std::shared_ptr<ITranslationUnitStore> store) : m_store(std::move(store)) {}
 
-    std::vector<Location> GetDeclarations(const std::string &filePath, unsigned lineno, unsigned columnno) override;
+    std::vector<Location> GetDeclarations(const std::string &filePath, const utils::Position &position) override;
 
 private:
     std::shared_ptr<ITranslationUnitStore> m_store;
 };
 
-std::vector<Location> Declaration::GetDeclarations(const std::string &filePath, unsigned lineno, unsigned columnno)
+std::vector<Location> Declaration::GetDeclarations(const std::string &filePath, const utils::Position &position)
 {
-    logger()->debug("Get declaration for {}:{}:{}", filePath, lineno, columnno);
+    logger()->debug(
+        "Get declaration for {}, position (0-based, UTF-16) {}:{}", filePath, position.line, position.character);
 
     CXTranslationUnit translationUnit = m_store->GetTranslationUnit(filePath);
     if (!translationUnit)
@@ -50,11 +52,11 @@ std::vector<Location> Declaration::GetDeclarations(const std::string &filePath, 
         return {};
     }
 
-    CXSourceLocation loc = clang_getLocation(translationUnit, file, lineno, columnno);
+    CXSourceLocation loc = GetSourceLocation(translationUnit, file, position);
     CXCursor cursor = clang_getCursor(translationUnit, loc);
     if (clang_Cursor_isNull(cursor))
     {
-        logger()->debug("No cursor found at {}:{}:{}", filePath, lineno, columnno);
+        logger()->debug("No cursor found at {}:{}:{}", filePath, position.line, position.character);
         return {};
     }
 
@@ -79,7 +81,7 @@ std::vector<Location> Declaration::GetDeclarations(const std::string &filePath, 
     auto location = MakeLocation(target);
     if (!location)
     {
-        logger()->debug("Unable to resolve declaration location for {}:{}:{}", filePath, lineno, columnno);
+        logger()->debug("Unable to resolve declaration location for {}:{}:{}", filePath, position.line, position.character);
         return {};
     }
 

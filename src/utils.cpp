@@ -121,7 +121,7 @@ namespace {
 
 // UTF-16 code units contributed by one byte of UTF-8 text: the first byte of a character
 // counts for the whole character, the following (continuation) bytes count as 0.
-unsigned GetUTF16Length(char byte)
+unsigned GetUTF16Units(char byte)
 {
     const auto value = static_cast<unsigned char>(byte);
     if ((value & 0xC0) == 0x80)
@@ -133,6 +133,33 @@ unsigned GetUTF16Length(char byte)
 
 } // namespace
 
+size_t GetUTF16Length(std::string_view text)
+{
+    size_t units = 0;
+    for (const char byte : text)
+    {
+        units += GetUTF16Units(byte);
+    }
+    return units;
+}
+
+size_t GetUTF8Length(std::string_view text, size_t units)
+{
+    size_t length = 0;
+    size_t count = 0;
+    while (length < text.size() && text[length] != '\n' && text[length] != '\r')
+    {
+        const unsigned next = GetUTF16Units(text[length]);
+        if (next > 0 && count >= units)
+        {
+            break;
+        }
+        count += next;
+        ++length;
+    }
+    return length;
+}
+
 size_t PositionToOffset(const std::string& content, const std::vector<size_t>& lines, const Position& position)
 {
     if (position.line >= lines.size())
@@ -140,19 +167,8 @@ size_t PositionToOffset(const std::string& content, const std::vector<size_t>& l
         return content.size();
     }
 
-    size_t offset = lines[position.line];
-    size_t units = 0;
-    while (offset < content.size() && content[offset] != '\n' && content[offset] != '\r')
-    {
-        const unsigned length = GetUTF16Length(content[offset]);
-        if (length > 0 && units >= position.character)
-        {
-            break;
-        }
-        units += length;
-        ++offset;
-    }
-    return offset;
+    const size_t start = lines[position.line];
+    return start + GetUTF8Length(std::string_view(content).substr(start), position.character);
 }
 
 Position PositionCursor::MoveTo(size_t offset)
@@ -168,7 +184,7 @@ Position PositionCursor::MoveTo(size_t offset)
         }
         else
         {
-            m_position.character += GetUTF16Length(byte);
+            m_position.character += GetUTF16Units(byte);
         }
     }
     return m_position;
