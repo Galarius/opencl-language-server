@@ -123,6 +123,9 @@ std::string FilePathToUri(const std::string& path);
 
 std::optional<std::string> ReadFileContent(const std::filesystem::path& fileName);
 
+// The 0-based line of a file without its line break, empty if it can't be read
+std::string ReadLine(const std::filesystem::path& fileName, long line);
+
 // --- CRC32 ---
 
 namespace internal {

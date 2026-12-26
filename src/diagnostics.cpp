@@ -14,10 +14,12 @@
 #include "embedded_headers.h"
 
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <stdexcept> // std::runtime_error, std::invalid_argument
 #include <sstream>
+#include <unordered_map>
 
 using namespace nlohmann;
 
@@ -29,6 +31,15 @@ auto logger()
 }
 
 constexpr char clstdBuildOption[] = "-cl-std";
+
+// Goes before the source: resets the compiler's line counter, so any preamble injected before
+// it is invisible to error reporting, and names the source in the build log
+std::string MakeSourcePrefix(const std::string& filePath)
+{
+    std::ostringstream prefix;
+    prefix << "#line 1 " << std::quoted(filePath) << "\n";
+    return prefix.str();
+}
 
 } // namespace
 
@@ -51,6 +62,7 @@ void ConvertColumn(nlohmann::json& position, const std::string& content, const s
 class DiagnosticsParser final : public IDiagnosticsParser
 {
     std::regex m_regex {"^(.*):(\\d+):(\\d+): ((fatal )?error|warning|note): (.*)$"};
+    std::regex m_includeRegex {"^In file included from (.*):(\\d+):\\s*$"};
 
 public:
     DiagnosticSeverity ParseSeverity(const std::string& severity)
@@ -100,8 +112,7 @@ public:
     // For what's reported there, whose lines aren't the kernel's
     void MoveToFirstLine(nlohmann::json& diagnostic, const std::string& origin)
     {
-        const nlohmann::json position = {{"line", 0}, {"character", 0}};
-        diagnostic["range"] = {{"start", position}, {"end", position}};
+        diagnostic["range"] = CreateRange(0, 0);
         diagnostic["message"] = origin + ": " + diagnostic["message"].get<std::string>();
     }
 
@@ -124,9 +135,45 @@ public:
         auto [source, line, col, severity, message] = ParseMatch(matches);
         return {
             {"source", name.empty() ? source : name},
-            {"range", {{"start", {{"line", line}, {"character", col}}}, {"end", {{"line", line}, {"character", col}}}}},
+            {"range", CreateRange(line, col)},
             {"severity", severity},
             {"message", message}};
+    }
+
+    nlohmann::json CreateRange(long line, long col)
+    {
+        const nlohmann::json position = {{"line", line}, {"character", col}};
+        return {{"start", position}, {"end", position}};
+    }
+
+    // A header is a file on disk other than the source
+    bool IsHeader(const std::string& file, const Source& source)
+    {
+        std::error_code error;
+        return file != source.filePath && std::filesystem::is_regular_file(std::filesystem::u8path(file), error);
+    }
+
+    nlohmann::json CreateRelatedInformation(const std::smatch& matches)
+    {
+        auto [file, line, col, severity, message] = ParseMatch(matches);
+        const auto path = std::filesystem::absolute(std::filesystem::u8path(file)).lexically_normal();
+        const auto text = utils::ReadLine(path, line);
+        const auto character = utils::GetUTF16Length(std::string_view(text).substr(0, col));
+        const auto range = CreateRange(line, static_cast<long>(character));
+        return {{"location", {{"uri", utils::FilePathToUri(path.u8string())}, {"range", range}}}, {"message", message}};
+    }
+
+    // Puts a header's error or warning on the line of the source that includes the header
+    nlohmann::json CreateHeaderDiagnostic(
+        const std::smatch& matches, const std::string& name, long includeLine)
+    {
+        auto diagnostic = CreateDiagnostic(matches, name);
+        auto related = CreateRelatedInformation(matches);
+        diagnostic["range"] = CreateRange(includeLine, 0);
+        diagnostic["message"] = std::filesystem::u8path(matches[1].str()).filename().u8string() + ": " +
+            diagnostic["message"].get<std::string>();
+        diagnostic["relatedInformation"] = nlohmann::json::array({std::move(related)});
+        return diagnostic;
     }
 
     nlohmann::json ParseDiagnostics(const std::string& buildLog, const Source& source, uint64_t problemsLimit)
@@ -137,15 +184,40 @@ public:
         std::string errLine;
         uint64_t count = 0;
         std::smatch matches;
+        // The source's line in the include stack being read, and the ones known for headers
+        std::optional<long> stackLine;
+        bool inStack = false;
+        std::unordered_map<std::string, long> includeLines;
         // The last error or warning, which the notes that follow it explain
         std::optional<size_t> problem;
         while (std::getline(stream, errLine))
         {
+            if (std::regex_search(errLine, matches, m_includeRegex))
+            {
+                // the stack starts from the source
+                if (!inStack)
+                {
+                    inStack = true;
+                    // lines of what -include pulls in aren't lines of the source
+                    if (matches[1] != "<built-in>")
+                    {
+                        stackLine = std::stol(matches[2]) - 1;
+                    }
+                }
+                continue;
+            }
             if (!std::regex_search(errLine, matches, m_regex) || matches.size() != 7)
             {
                 continue;
             }
 
+            const std::string file = matches[1];
+            inStack = false;
+            if (stackLine)
+            {
+                includeLines[file] = *stackLine;
+                stackLine.reset();
+            }
             try {
                 const auto origin = FindHiddenOrigin(matches);
                 const bool isNote = ParseSeverity(matches[4]) == DiagnosticSeverity::information;
@@ -153,6 +225,13 @@ public:
                 {
                     auto& explained = diagnostics[*problem];
                     explained["relatedInformation"].push_back(CreateHiddenNote(matches, origin, explained, source));
+                    continue;
+                }
+
+                const bool header = IsHeader(file, source);
+                if (header && isNote && problem)
+                {
+                    diagnostics[*problem]["relatedInformation"].push_back(CreateRelatedInformation(matches));
                     continue;
                 }
 
@@ -167,8 +246,10 @@ public:
                     break;
                 }
                 ++count;
-                auto diagnostic = CreateDiagnostic(matches, name);
-                if (!origin.empty())
+                auto diagnostic = header ? CreateHeaderDiagnostic(matches, name, includeLines[file])
+                                         : CreateDiagnostic(matches, name);
+                // a header that is on disk has its line linked already
+                if (!header && !origin.empty())
                 {
                     MoveToFirstLine(diagnostic, origin);
                 }
@@ -225,7 +306,7 @@ public:
 private:
     std::optional<ocls::Device> SelectOpenCLDevice(const std::vector<ocls::Device>& devices, uint32_t identifier);
     std::optional<ocls::Device> SelectOpenCLDeviceByPowerIndex(const std::vector<ocls::Device>& devices);
-    std::string BuildSource(const std::string& source) const;
+    std::string BuildSource(const Source& source) const;
 
 private:
     std::shared_ptr<ICLInfo> m_clInfo;
@@ -317,7 +398,7 @@ std::string Diagnostics::GetBuildLog(const Source& source)
         throw std::runtime_error("missing OpenCL device");
     }
     logger()->trace("Getting diagnostics...");
-    return BuildSource(source.text);
+    return BuildSource(source);
 }
 
 nlohmann::json Diagnostics::GetDiagnostics(const Source& source)
@@ -379,7 +460,7 @@ std::optional<ocls::Device> Diagnostics::SelectOpenCLDevice(
     return std::nullopt;
 }
 
-std::string Diagnostics::BuildSource(const std::string& source) const
+std::string Diagnostics::BuildSource(const Source& source) const
 {
     if (!m_device.has_value())
     {
@@ -392,9 +473,7 @@ std::string Diagnostics::BuildSource(const std::string& source) const
     try
     {
         logger()->debug("Building program with options: {}", m_buildOptions);
-        // #line 1 resets the compiler's line counter to 1, so any runtime
-        // preamble injected before this point is invisible to error reporting
-        std::string patchedSource = "#line 1\n" + source;
+        std::string patchedSource = MakeSourcePrefix(source.filePath) + source.text;
         program = cl::Program(context, patchedSource, false);
         program.build(ds, m_buildOptions.c_str());
     }

@@ -9,6 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+
 
 using namespace ocls;
 
@@ -99,3 +102,19 @@ TEST(FilePathToUriTest, ShouldEncodeAndRoundTrip)
     EXPECT_EQ(utils::FilePathToUri("C:\\some folder\\opencl-c.h", false), "file:///C:/some%20folder/opencl-c.h");
     EXPECT_EQ(utils::FilePathToUri("C:\\tests/fixtures/kernel.cl", false), "file:///C:/tests/fixtures/kernel.cl");
 }
+
+// --- ReadLine ---
+
+TEST(ReadLineTest, ReadsTheLineWithoutItsBreak)
+{
+    const auto path = std::filesystem::temp_directory_path() / "ocls_read_line_test.txt";
+    std::ofstream(path, std::ios::binary) << "first\r\nsecond\nlast";
+
+    EXPECT_EQ(utils::ReadLine(path, 0), "first");
+    EXPECT_EQ(utils::ReadLine(path, 1), "second");
+    EXPECT_EQ(utils::ReadLine(path, 2), "last");
+    EXPECT_EQ(utils::ReadLine(path, 3), "");
+    std::filesystem::remove(path);
+    EXPECT_EQ(utils::ReadLine(path, 0), "");
+}
+

@@ -9,6 +9,7 @@
 #include "utils.hpp"
 
 #include <filesystem>
+#include <fstream>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -234,4 +235,107 @@ TEST(ParseDiagnosticsTest, PutsAnErrorOfAnOpenCLHeaderOnTheFirstLine)
     EXPECT_EQ(result[0]["range"]["start"], (nlohmann::json {{"line", 0}, {"character", 0}}));
     EXPECT_EQ(result[0]["message"], "opencl-c.h: expected identifier or '('");
     EXPECT_EQ(result[0]["severity"], 1);
+}
+
+namespace {
+
+// A header on disk, two levels below a source that fails to build
+class HeaderDiagnosticsTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        std::ofstream(header) << "void helper(int *p);\n/*\u00e4*/ void broken(void) { nope = 1; }\n";
+    }
+
+    void TearDown() override
+    {
+        std::filesystem::remove(header);
+    }
+
+    std::string Log() const
+    {
+        const auto file = header.string();
+        return "In file included from <program source>:2:\n"
+               "In file included from outer.h:1:\n" +
+            file + ":2:28: error: use of undeclared identifier 'nope'\n" +
+            "<program source>:4:16: error: too many arguments to function call\n" + file +
+            ":1:6: note: 'helper' declared here\n";
+    }
+
+    // of the running test only, so that tests can run in parallel
+    const std::string name = std::string("ocls user ") +
+        ::testing::UnitTest::GetInstance()->current_test_info()->name() + ".h";
+    const std::filesystem::path header = std::filesystem::temp_directory_path() / name;
+    const Source source {"kernel.cl", "// kernel\n#include \"outer.h\"\n"};
+};
+
+} // namespace
+
+TEST_F(HeaderDiagnosticsTest, PutsAHeaderErrorOnTheIncludeLine)
+{
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(Log(), source, 10);
+
+    ASSERT_EQ(result.size(), 2);
+    EXPECT_EQ(result[0]["range"]["start"], (nlohmann::json {{"line", 1}, {"character", 0}}));
+    EXPECT_EQ(result[0]["message"], name + ": use of undeclared identifier 'nope'");
+    const auto& location = result[0]["relatedInformation"][0]["location"];
+    EXPECT_EQ(location["uri"], utils::FilePathToUri(header.string()));
+    // the two bytes of the umlaut are one UTF-16 code unit
+    EXPECT_EQ(location["range"]["start"], (nlohmann::json {{"line", 1}, {"character", 26}}));
+}
+
+TEST_F(HeaderDiagnosticsTest, AttachesAHeaderNoteToItsDiagnostic)
+{
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(Log(), source, 10);
+
+    ASSERT_EQ(result.size(), 2);
+    EXPECT_EQ(result[1]["range"]["start"]["line"], 3);
+    ASSERT_EQ(result[1]["relatedInformation"].size(), 1);
+    EXPECT_EQ(result[1]["relatedInformation"][0]["message"], "'helper' declared here");
+}
+
+TEST_F(HeaderDiagnosticsTest, DropsTheNotesOfDiagnosticsPastTheLimit)
+{
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(Log(), source, 1);
+
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0]["relatedInformation"].size(), 1);
+}
+
+TEST_F(HeaderDiagnosticsTest, DoesNotTakeTheSourceOnDiskForAHeader)
+{
+    const Source onDisk {header.string(), ""};
+    const auto log = header.string() + ":2:1: error: expected identifier\n";
+
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(log, onDisk, 10);
+
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0]["message"], "expected identifier");
+    EXPECT_FALSE(result[0].contains("relatedInformation"));
+}
+
+TEST_F(HeaderDiagnosticsTest, PutsAnErrorOfAPreIncludedHeaderOnTheFirstLine)
+{
+    const auto log = "In file included from <built-in>:2:\n"
+                     "In file included from <command line>:5:\n" +
+        header.string() + ":2:28: error: use of undeclared identifier 'nope'\n";
+
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(log, source, 10);
+
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0]["range"]["start"]["line"], 0);
+}
+
+TEST_F(HeaderDiagnosticsTest, AttachesANoteToTheErrorPastANoteOfTheSource)
+{
+    const auto log = "kernel.cl:2:1: error: use of undeclared identifier 'x1y'\n"
+                     "kernel.cl:1:1: note: expanded from macro 'CAT'\n" +
+        header.string() + ":1:6: note: 'helper' declared here\n";
+
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(log, source, 10);
+
+    ASSERT_EQ(result.size(), 2);
+    ASSERT_EQ(result[0]["relatedInformation"].size(), 1);
+    EXPECT_FALSE(result[1].contains("relatedInformation"));
 }

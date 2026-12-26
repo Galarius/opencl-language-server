@@ -80,6 +80,61 @@ class TestPackageConan(ConanFile):
                 path = os.path.join(os.path.dirname(header), name)
                 assert os.path.isfile(path) and os.path.getsize(path) > 0, f"Header was not created: {path}"
 
+    def _test_header_diagnostics(self, opencl_ls, clinfo):
+        """Check where problems that involve headers end up. It takes a device to build with."""
+        if not any(platform.get("DEVICES") for platform in clinfo["PLATFORMS"]):
+            self.output.warning("No OpenCL devices, diagnostics of headers are not checked")
+            return
+        with tempfile.TemporaryDirectory() as project:
+            header = os.path.join(project, "header.h")
+            with open(header, "w") as source:
+                source.write("void helper(int);\nvoid broken(void) { nope = 1; }\n")
+            kernel = os.path.join(project, "kernel.cl")
+            include = header.replace(os.sep, "/")
+            with open(kernel, "w") as source:
+                source.write(f'#include "{include}"\nkernel void helper(global float *a) {{ a[0] = dot(a[0]); }}\n')
+
+            diagnostics = self._run_json(f'{opencl_ls} diagnostics -k "{kernel}" --json')
+
+            def find(text):
+                found = [item for item in diagnostics if text in item["message"]]
+                assert found, f"No diagnostic about {text}: {diagnostics}"
+                return found[0]
+
+            def path_of(note):
+                return url2pathname(urlparse(note["location"]["uri"]).path)
+
+            def places_of(item):
+                return [
+                    (os.path.basename(path_of(note)), note["location"]["range"]["start"]["line"])
+                    for note in item.get("relatedInformation", [])
+                ]
+
+            # Lines of headers are not taken for lines of the kernel, which has two
+            assert all(item["range"]["start"]["line"] < 2 for item in diagnostics), diagnostics
+
+            # An error in a header on disk is on the line that includes it, with a link to its own
+            broken = find("nope")
+            assert broken["message"].startswith("header.h: "), broken
+            assert broken["range"]["start"]["line"] == 0, broken
+            assert ("header.h", 1) in places_of(broken), broken
+
+            # A note from a header on disk belongs to its error
+            conflict = find("helper")
+            assert conflict["range"]["start"]["line"] == 1, conflict
+            assert ("header.h", 0) in places_of(conflict), conflict
+
+            # So do notes from the headers of the compiler. They link to a file if there's one,
+            # otherwise they're at the error and say what they're about
+            call = find("dot")
+            assert call["range"]["start"]["line"] == 1, call
+            assert call.get("relatedInformation"), call
+            for note in call["relatedInformation"]:
+                if os.path.basename(path_of(note)) == "kernel.cl":
+                    assert note["message"].startswith(("opencl-c", "<")), note
+                else:
+                    assert os.path.isfile(path_of(note)), note
+
     def test(self):
         if not can_run(self):
             return
@@ -105,6 +160,7 @@ class TestPackageConan(ConanFile):
             f'{opencl_ls} diagnostics -k "{kernel_path}" --json',
             "Failed to get diagnostics: missing OpenCL device",
         )
+        self._test_header_diagnostics(opencl_ls, clinfo)
  
         # completions
         completions = self._run_json(

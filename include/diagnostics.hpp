@@ -41,7 +41,8 @@ struct IDiagnosticsParser
     virtual ~IDiagnosticsParser() = default;
 
     virtual std::tuple<std::string, long, long, DiagnosticSeverity, std::string> ParseMatch(const std::smatch& matches) = 0;
-    // Notes that point at what can't be shown are given as \c relatedInformation of their diagnostic
+    // Entries of the headers that \c source includes, and notes that point at what can't be shown,
+    // are given as \c relatedInformation of their diagnostic
     virtual nlohmann::json ParseDiagnostics(
         const std::string& buildLog, const Source& source, uint64_t problemsLimit) = 0;
 };

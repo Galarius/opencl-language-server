@@ -275,6 +275,24 @@ std::optional<std::string> ReadFileContent(const std::filesystem::path& fileName
     return content;
 }
 
+std::string ReadLine(const std::filesystem::path& fileName, long line)
+{
+    std::ifstream file(fileName, std::ios::binary);
+    std::string text;
+    for (long i = 0; i <= line; ++i)
+    {
+        if (!std::getline(file, text))
+        {
+            return {};
+        }
+    }
+    if (!text.empty() && text.back() == '\r')
+    {
+        text.pop_back();
+    }
+    return text;
+}
+
 // --- CRC32 ---
 
 namespace internal {
