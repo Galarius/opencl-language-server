@@ -61,6 +61,11 @@ struct IDiagnostics
     virtual nlohmann::json GetDiagnostics(const Source& source) = 0;
 };
 
+// The log of a failed build. An error is added if none could be read from it into \c parsed,
+// so that the failure doesn't go unnoticed.
+std::string DescribeFailedBuild(
+    const std::string& log, const std::string& options, const nlohmann::json& parsed);
+
 std::shared_ptr<IDiagnosticsParser> CreateDiagnosticsParser();
 std::shared_ptr<IDiagnostics> CreateDiagnostics(std::shared_ptr<ICLInfo> clInfo);
 std::shared_ptr<IDiagnostics> CreateDiagnostics(

@@ -81,3 +81,42 @@ TEST_F(DiagnosticsTest, SelectDeviceBasedOnNonExistingIndex)
     ASSERT_TRUE(diagnostics->GetDevice().has_value());
     EXPECT_EQ(diagnostics->GetDevice().value().GetID(), deviceID2);
 }
+
+TEST(DescribeFailedBuildTest, GivesALogWithoutALocationAsAnError)
+{
+    const std::string log = "error: definition of macro 'fma' conflicts\r\n\n";
+    const Source source {"kernel.cl", ""};
+    auto parser = CreateDiagnosticsParser();
+
+    const auto described = DescribeFailedBuild(log, "-Dfma=1", parser->ParseDiagnostics(log, source, 10));
+
+    const auto diagnostics = parser->ParseDiagnostics(described, source, 10);
+    ASSERT_EQ(diagnostics.size(), 1);
+    EXPECT_EQ(diagnostics[0]["severity"], 1);
+    EXPECT_EQ(
+        diagnostics[0]["message"],
+        "the device failed to build the program: error: definition of macro 'fma' conflicts");
+}
+
+TEST(DescribeFailedBuildTest, AddsAnErrorToALogOfWarningsOnly)
+{
+    const std::string log = "kernel.cl:3:4: warning: unused variable\n";
+    const Source source {"kernel.cl", ""};
+    auto parser = CreateDiagnosticsParser();
+
+    const auto described = DescribeFailedBuild(log, "-bad", parser->ParseDiagnostics(log, source, 10));
+
+    const auto diagnostics = parser->ParseDiagnostics(described, source, 10);
+    ASSERT_EQ(diagnostics.size(), 2);
+    EXPECT_EQ(diagnostics[0]["message"], "the device failed to build the program with the options: -bad");
+    EXPECT_EQ(diagnostics[1]["message"], "unused variable");
+}
+
+TEST(DescribeFailedBuildTest, KeepsALogThatHasAnError)
+{
+    const std::string log = "kernel.cl:1:1: error: expected identifier\n";
+    const auto parsed = CreateDiagnosticsParser()->ParseDiagnostics(log, {"kernel.cl", ""}, 10);
+
+    EXPECT_EQ(DescribeFailedBuild(log, "", parsed), log);
+}
+

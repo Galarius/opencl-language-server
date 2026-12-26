@@ -13,6 +13,7 @@
 
 #include "embedded_headers.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -41,9 +42,43 @@ std::string MakeSourcePrefix(const std::string& filePath)
     return prefix.str();
 }
 
+// A line of a build log, for what the compiler didn't say itself
+std::string MakeBuildError(const std::string& message)
+{
+    return "<program source>:1:1: error: " + message + "\n";
+}
+
 } // namespace
 
 namespace ocls {
+
+std::string DescribeFailedBuild(
+    const std::string& log, const std::string& options, const nlohmann::json& parsed)
+{
+    const bool hasError = std::any_of(parsed.begin(), parsed.end(), [](const nlohmann::json& diagnostic) {
+        return diagnostic.at("severity") == static_cast<unsigned>(DiagnosticSeverity::error);
+    });
+    if (hasError)
+    {
+        return log;
+    }
+
+    // What the driver says without a location, as one line. A log with locations is left to them.
+    std::string text;
+    std::istringstream stream(parsed.empty() ? log : std::string());
+    std::string line;
+    while (std::getline(stream, line))
+    {
+        line.erase(std::remove(line.begin(), line.end(), '\0'), line.end());
+        utils::Trim(line);
+        if (!line.empty())
+        {
+            text += (text.empty() ? "" : " ") + line;
+        }
+    }
+    const auto reason = text.empty() ? " with the options: " + options : ": " + text;
+    return MakeBuildError("the device failed to build the program" + reason) + log;
+}
 
 // From the bytes that the compiler counts to the UTF-16 code units that LSP counts
 void ConvertColumn(nlohmann::json& position, const std::string& content, const std::vector<size_t>& lines)
@@ -470,6 +505,7 @@ std::string Diagnostics::BuildSource(const Source& source) const
     std::vector<cl::Device> ds {(*m_device).getUnderlyingDevice()};
     cl::Context context(ds, nullptr, nullptr, nullptr);
     cl::Program program;
+    bool failed = false;
     try
     {
         logger()->debug("Building program with options: {}", m_buildOptions);
@@ -479,11 +515,12 @@ std::string Diagnostics::BuildSource(const Source& source) const
     }
     catch (cl::Error& err)
     {
-        if (err.err() != CL_BUILD_PROGRAM_FAILURE)
+        if (err.err() != CL_BUILD_PROGRAM_FAILURE && err.err() != CL_INVALID_BUILD_OPTIONS)
         {
             logger()->error("Failed to build the program: {} ({})", err.what(), err.err());
             throw err;
         }
+        failed = true;
     }
 
     std::string build_log;
@@ -495,6 +532,13 @@ std::string Diagnostics::BuildSource(const Source& source) const
     catch (cl::Error& err)
     {
         logger()->error("Failed get build info, {}", err.what());
+    }
+
+    // Drivers may reject the options without a word, or without pointing anywhere
+    if (failed)
+    {
+        const auto parsed = m_parser->ParseDiagnostics(build_log, source, m_maxNumberOfProblems);
+        build_log = DescribeFailedBuild(build_log, m_buildOptions, parsed);
     }
 
     return build_log;
