@@ -131,3 +131,37 @@ TEST(DecodePropertyTest, RejectsAValueOfTheWrongSize)
     EXPECT_FALSE(DecodeProperty(PropertyType::UnsignedLong, Bytes(std::vector<cl_uint> {1})));
     EXPECT_FALSE(DecodeProperty(PropertyType::VectorOfSizes, Bytes(std::vector<char> {1})));
 }
+
+TEST(DecodePropertyTest, FormatsVersions)
+{
+    const std::vector<cl_version> version {CL_MAKE_VERSION(3, 0, 12)};
+    const std::vector<cl_name_version> names {
+        {CL_MAKE_VERSION(1, 2, 0), "OpenCL C"}, {CL_MAKE_VERSION(3, 0, 0), "__opencl_c_images"}};
+
+    EXPECT_EQ(Decode(PropertyType::Version, version), "3.0.12");
+    EXPECT_EQ(Decode(PropertyType::NameVersions, names), json({"OpenCL C 1.2.0", "__opencl_c_images 3.0.0"}));
+    EXPECT_EQ(Decode(PropertyType::NameVersions, std::vector<cl_name_version> {}), json::array());
+}
+
+TEST(DecodePropertyTest, NamesTheCapabilities)
+{
+    const std::vector<cl_bitfield> svm {CL_DEVICE_SVM_COARSE_GRAIN_BUFFER | CL_DEVICE_SVM_ATOMICS};
+    const std::vector<cl_bitfield> atomics {CL_DEVICE_ATOMIC_ORDER_RELAXED | CL_DEVICE_ATOMIC_SCOPE_DEVICE};
+    const std::vector<cl_bitfield> enqueue {CL_DEVICE_QUEUE_SUPPORTED};
+
+    EXPECT_EQ(
+        Decode(PropertyType::DeviceSVMCapabilities, svm),
+        json({"CL_DEVICE_SVM_COARSE_GRAIN_BUFFER", "CL_DEVICE_SVM_ATOMICS"}));
+    EXPECT_EQ(
+        Decode(PropertyType::DeviceAtomicCapabilities, atomics),
+        json({"CL_DEVICE_ATOMIC_ORDER_RELAXED", "CL_DEVICE_ATOMIC_SCOPE_DEVICE"}));
+    EXPECT_EQ(Decode(PropertyType::DeviceEnqueueCapabilities, enqueue), json({"CL_DEVICE_QUEUE_SUPPORTED"}));
+}
+
+TEST(ParseOpenCLVersionTest, ReadsDeviceAndPlatformVersions)
+{
+    EXPECT_EQ(ParseOpenCLVersion("OpenCL 1.2 "), CL_MAKE_VERSION(1, 2, 0));
+    EXPECT_EQ(ParseOpenCLVersion("OpenCL 3.0 vendor 21.10"), CL_MAKE_VERSION(3, 0, 0));
+    EXPECT_EQ(ParseOpenCLVersion(""), CL_MAKE_VERSION(1, 0, 0));
+}
+

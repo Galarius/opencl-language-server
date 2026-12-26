@@ -7,8 +7,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <string>
 #include <vector>
 
 // As cl_platform_id and cl_device_id, so that both cl.hpp and the Khronos headers fit
@@ -23,20 +25,28 @@ enum class PropertyType
     BuiltInKernels,
     CommandQueueProperties,
     DeviceAffinityDomain,
+    DeviceAtomicCapabilities,
+    DeviceEnqueueCapabilities,
     DeviceExecCapabilities,
     DeviceFPConfig,
     DeviceLocalMemType,
     DeviceMemCacheType,
+    DeviceSVMCapabilities,
     DevicePartitionProperties,
     DevicePartitionType,
     DeviceType,
     Extensions,
+    NameVersions,
     Size,
     String,
     UnsignedInt,
     UnsignedLong,
-    VectorOfSizes
+    VectorOfSizes,
+    Version
 };
+
+// The cl_version of a CL_DEVICE_VERSION or CL_PLATFORM_VERSION string, 1.0 if there is none
+uint32_t ParseOpenCLVersion(const std::string& version);
 
 // The value of a property from the bytes of its query, nothing if they don't fit the type
 std::optional<nlohmann::json> DecodeProperty(PropertyType type, const std::vector<unsigned char>& value);
