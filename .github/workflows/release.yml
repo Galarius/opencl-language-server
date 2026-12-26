@@ -59,5 +59,9 @@ jobs:
             opencl-language-server-darwin-x86_64.tar.gz
             opencl-language-server-darwin-arm64.tar.gz
             opencl-language-server-darwin-universal.tar.gz
+            opencl-language-server-darwin-x86_64.dSYM.tar.gz
+            opencl-language-server-darwin-arm64.dSYM.tar.gz
+            opencl-language-server-linux-x86_64.debug.tar.gz
+            opencl-language-server-linux-arm64.debug.tar.gz
             opencl-language-server-win32-x86_64.zip
             opencl-language-server-win32-arm64.zip

@@ -49,6 +49,34 @@ conan.exe profile detect
 
 *Run `./build.py [cmd] --help` to learn more about configurable arguments.*
 
+## Crash reports
+
+Release builds are stripped. Their debug symbols are attached to each GitHub release:
+
+* macOS: `opencl-language-server-darwin-<arch>.dSYM.tar.gz`, the universal binary needs the one of the crashed architecture.
+* Linux: `opencl-language-server-linux-<arch>.debug.tar.gz`
+* Windows: none.
+
+Take the symbols of the same release as the crashed binary and unpack them.
+
+### macOS
+
+The load address is the first address of `opencl-language-server` in the "Binary Images" section of the report.
+
+```shell
+# the UUID must match the one in the report
+dwarfdump --uuid opencl-language-server.dSYM
+atos -o opencl-language-server.dSYM/Contents/Resources/DWARF/opencl-language-server -arch <x86_64|arm64> -l <load address> <address> ...
+```
+
+### Linux
+
+The binary isn't position independent, so take the addresses from the report as they are.
+
+```shell
+addr2line -e opencl-language-server.debug -f -C <address> ...
+```
+
 ## macOS
 
 ### Build a fat binary (x86_64 + armv8)

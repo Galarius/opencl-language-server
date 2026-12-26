@@ -83,6 +83,27 @@ jobs:
           lipo -archs .build-universal/opencl-language-server
           file .build-universal/opencl-language-server
 
+      - name: Archive dSYMs
+        run: |
+          tar -czvf opencl-language-server-darwin-x86_64.dSYM.tar.gz -C .build-x86_64 opencl-language-server.dSYM
+          tar -czvf opencl-language-server-darwin-arm64.dSYM.tar.gz -C .build-armv8 opencl-language-server.dSYM
+
+      - name: Upload dSYM (x86_64)
+        uses: actions/upload-artifact@v7
+        with:
+          name: opencl-language-server-darwin-x86_64.dSYM.tar.gz
+          path: ${{github.workspace}}/opencl-language-server-darwin-x86_64.dSYM.tar.gz
+          retention-days: 1
+          archive: false
+
+      - name: Upload dSYM (arm64)
+        uses: actions/upload-artifact@v7
+        with:
+          name: opencl-language-server-darwin-arm64.dSYM.tar.gz
+          path: ${{github.workspace}}/opencl-language-server-darwin-arm64.dSYM.tar.gz
+          retention-days: 1
+          archive: false
+
       - name: Upload unsigned binaries
         uses: actions/upload-artifact@v7
         with:

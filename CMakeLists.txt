@@ -156,6 +156,26 @@ if(APPLE)
 elseif(UNIX)
   target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
 endif()
+
+# Release builds are stripped, what's needed to symbolicate their crash reports is saved next to them
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  if(APPLE)
+    find_program(DSYMUTIL dsymutil REQUIRED)
+    target_compile_options(${PROJECT_NAME} PRIVATE -g)
+    target_link_options(${PROJECT_NAME} PRIVATE "LINKER:-dead_strip")
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+      COMMAND ${DSYMUTIL} $<TARGET_FILE:${PROJECT_NAME}> -o $<TARGET_FILE:${PROJECT_NAME}>.dSYM
+      COMMAND ${CMAKE_STRIP} -x $<TARGET_FILE:${PROJECT_NAME}>
+      VERBATIM)
+  elseif(UNIX)
+    target_compile_options(${PROJECT_NAME} PRIVATE -g)
+    target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--gc-sections")
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+      COMMAND ${CMAKE_OBJCOPY} --only-keep-debug $<TARGET_FILE:${PROJECT_NAME}> $<TARGET_FILE:${PROJECT_NAME}>.debug
+      COMMAND ${CMAKE_OBJCOPY} --strip-all --add-gnu-debuglink=$<TARGET_FILE:${PROJECT_NAME}>.debug $<TARGET_FILE:${PROJECT_NAME}>
+      VERBATIM)
+  endif()
+endif()
 target_include_directories(${PROJECT_NAME} PRIVATE 
     "${PROJECT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_BINARY_DIR}"
