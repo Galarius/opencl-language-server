@@ -76,7 +76,13 @@ const std::vector<std::string> &GetSupportedCLStandards();
  */
 std::vector<std::string> BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard);
 
-std::vector<std::string> BuildDefaultTranslationOptions(const std::string &clStandard);
+/**
+ Options for parsing a kernel. With \c capabilities, only the device's extensions
+ and features are enabled. Without them, everything is.
+ */
+std::vector<std::string> BuildDefaultTranslationOptions(
+    const std::string &clStandard, 
+    const std::optional<DeviceCapabilities> &capabilities = std::nullopt);
 
 std::string GetClangVersion();
 

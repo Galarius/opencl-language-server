@@ -23,20 +23,33 @@ public:
     Device& operator=(Device&&) noexcept = default;
 
 #ifdef ENABLE_TESTING
-    Device(uint32_t identifier, std::string description, size_t powerIndex, std::string cl_standard)
+    Device(
+        uint32_t identifier,
+        std::string description,
+        size_t powerIndex,
+        std::string cl_standard,
+        std::optional<DeviceCapabilities> capabilities = std::nullopt)
         : m_identifier {identifier}
         , m_description {std::move(description)}
         , m_powerIndex {powerIndex}
         , m_cl_standard {std::move(cl_standard)}
+        , m_capabilities {std::move(capabilities)}
     {}
 #endif
 
-    Device(cl::Device device, uint32_t identifier, std::string description, size_t powerIndex, std::string cl_standard)
+    Device(
+        cl::Device device,
+        uint32_t identifier,
+        std::string description,
+        size_t powerIndex,
+        std::string cl_standard,
+        std::optional<DeviceCapabilities> capabilities)
         : m_device {std::move(device)}
         , m_identifier {identifier}
         , m_description {std::move(description)}
         , m_powerIndex {powerIndex}
         , m_cl_standard {std::move(cl_standard)}
+        , m_capabilities {std::move(capabilities)}
     {}
 
     const cl::Device& getUnderlyingDevice() const noexcept
@@ -64,10 +77,14 @@ public:
         return m_cl_standard;
     }
 
+    const std::optional<DeviceCapabilities>& GetCapabilities() const noexcept
+    {
+        return m_capabilities;
+    }
 
     LanguageTarget GetLanguageTarget() const
     {
-        return {m_cl_standard};
+        return {m_cl_standard, m_capabilities};
     }
 
 private:
@@ -77,6 +94,7 @@ private:
     size_t m_powerIndex;
     /// CL, CL1.0, CL1.1, CL1.2, CL2.0, CL3.0
     std::string m_cl_standard;
+    std::optional<DeviceCapabilities> m_capabilities;
 };
 
 // The selected device's target, or the one for having no device

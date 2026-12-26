@@ -35,6 +35,7 @@ struct NameVersion
     char name[64];
 };
 #define CL_DEVICE_OPENCL_C_ALL_VERSIONS 0x1066
+#define CL_DEVICE_OPENCL_C_FEATURES 0x106F
 #endif
 
 const std::unordered_map<cl_bool, std::string> booleanChoices {
@@ -518,6 +519,30 @@ std::string GetCLStandard(const cl::Device& device)
     return ocls::SelectCLStandard(device.getInfo<CL_DEVICE_OPENCL_C_VERSION>(), allVersions);
 }
 
+std::optional<ocls::DeviceCapabilities> GetDeviceCapabilities(const cl::Device& device)
+{
+    try
+    {
+        ocls::DeviceCapabilities capabilities;
+        std::istringstream extensions(device.getInfo<CL_DEVICE_EXTENSIONS>().c_str());
+        for (std::string name; extensions >> name;)
+        {
+            capabilities.extensions.push_back(name);
+        }
+        for (const auto& item : GetNameVersions(device, CL_DEVICE_OPENCL_C_FEATURES))
+        {
+            capabilities.features.emplace_back(item.name);
+        }
+        capabilities.addressBits = device.getInfo<CL_DEVICE_ADDRESS_BITS>();
+        return capabilities;
+    }
+    catch (const cl::Error& err)
+    {
+        logger()->error("Failed to get the device's capabilities, {}", err.what());
+    }
+    return std::nullopt;
+}
+
 std::string GetDeviceDescription(const cl::Device& device)
 {
     try
@@ -648,7 +673,8 @@ public:
                         CalculateDeviceID(device),
                         GetDeviceDescription(device),
                         GetDevicePowerIndex(device),
-                        GetCLStandard(device));
+                        GetCLStandard(device),
+                        GetDeviceCapabilities(device));
                 };
 
                 std::transform(

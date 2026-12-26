@@ -69,7 +69,7 @@ int ParsedVersion(const LanguageTarget &target, const std::string &requestedStan
     return result;
 }
 
-const LanguageTarget target30 {"CL3.0"};
+const LanguageTarget target30 {"CL3.0", std::nullopt};
 
 } // namespace
 
@@ -86,6 +86,34 @@ TEST(TranslationStoreTest, BuildTranslationOptions_prefersTheRequestedStandard)
 TEST(TranslationStoreTest, BuildTranslationOptions_capsTheStandardAtCL30)
 {
     EXPECT_EQ(ParsedVersion({}, "CL3.1"), 300);
+}
+
+TEST(TranslationStoreTest, BuildTranslationOptions_leavesFeaturesOutOfAnOlderStandard)
+{
+    const LanguageTarget target {
+        "CL3.0",
+        DeviceCapabilities {
+            {"cl_khr_fp64", "cl_khr_3d_image_writes"},
+            {"__opencl_c_3d_image_writes", "__opencl_c_generic_address_space", "__opencl_c_images",
+             "__opencl_c_pipes", "__opencl_c_read_write_images"}}};
+    const std::string content = "kernel void k(global int* a) {}\n";
+
+    for (const auto* standard : {"CL1.2", "CL2.0", "CL3.0"})
+    {
+        EXPECT_EQ(Diagnose(BuildTranslationOptions(target, standard), content), std::vector<std::string> {})
+            << standard;
+    }
+}
+
+TEST(TranslationStoreTest, BuildTranslationOptions_keepsImagesWhenANewerStandardIsRequestedThanTheDeviceHas)
+{
+    // what an OpenCL 1.2 device reports: the extensions of the pairs and no features
+    const LanguageTarget target {
+        "CL1.2", DeviceCapabilities {{"cl_khr_fp64", "cl_khr_3d_image_writes"}, {}}};
+    const std::string content = "kernel void k(read_only image2d_t i, write_only image3d_t o) {}\n";
+
+    EXPECT_EQ(Diagnose(BuildTranslationOptions(target, "CL3.0"), content), std::vector<std::string> {});
+    EXPECT_EQ(ParsedVersion(target, "CL3.0"), 300);
 }
 
 TEST(TranslationStoreTest, BuildTranslationOptions_ignoresAStandardThatLibclangRejects)

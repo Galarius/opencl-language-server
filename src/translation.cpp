@@ -15,8 +15,10 @@
 #include <llvm/ADT/SmallString.h>
 #include <llvm/Support/Path.h>
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -349,6 +351,73 @@ std::shared_ptr<ITranslationUnitStore> CreateTranslationUnitStore()
     return std::make_shared<TranslationUnitStore>();
 }
 
+namespace {
+
+// Extension and feature names end up in command-line options
+bool IsMacroName(const std::string &name)
+{
+    return !name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) {
+        return std::isalnum(c) || c == '_';
+    });
+}
+
+void AppendDeviceOptions(
+    const std::string &clStandard, const DeviceCapabilities &capabilities, std::vector<std::string> &options)
+{
+    // Features belong to the newest languages. With their macros defined, opencl-c.h declares
+    // what older ones reject.
+    const auto standard = utils::ToLower(clStandard);
+    const bool hasFeatures = standard == "cl3.0" || standard == "clc++2021";
+
+    std::set<std::string> names;
+    std::copy_if(
+        capabilities.extensions.begin(), capabilities.extensions.end(), std::inserter(names, names.end()), IsMacroName);
+    if (hasFeatures)
+    {
+        std::copy_if(
+            capabilities.features.begin(), capabilities.features.end(), std::inserter(names, names.end()), IsMacroName);
+    }
+
+    // clang rejects these pairs in OpenCL C 3.0 unless both are set alike
+    // Note: the list mirrors FeatureExtensionMap in clang/lib/Basic/OpenCLOptions.cpp (20.1),
+    // check it when upgrading libclang
+    const std::pair<const char *, const char *> pairs[] = {
+        {"cl_khr_fp64", "__opencl_c_fp64"}, {"cl_khr_3d_image_writes", "__opencl_c_3d_image_writes"}};
+    if (hasFeatures)
+    {
+        for (const auto &[extension, feature] : pairs)
+        {
+            if (names.count(extension) || names.count(feature))
+            {
+                names.insert(extension);
+                names.insert(feature);
+            }
+        }
+        // 3D image writes imply images, which a device that reports the extension has, though
+        // it lists no features if asked to use a newer standard than its own
+        if (names.count("__opencl_c_3d_image_writes"))
+        {
+            names.insert("__opencl_c_images");
+        }
+    }
+
+    // A SPIR target would make opencl-c.h enable everything on its own
+    options.push_back(
+        capabilities.addressBits == 32 ? "--target=i686-unknown-unknown" : "--target=x86_64-unknown-unknown");
+
+    // The compiler learns some names from -cl-ext, while others exist in the header only
+    std::string clExt = "-cl-ext=-all";
+    for (const auto &name : names)
+    {
+        clExt += ",+" + name;
+        options.push_back("-D" + name + "=1");
+    }
+    options.push_back("-Xclang");
+    options.push_back(clExt);
+}
+
+} // namespace
+
 const std::vector<std::string> &GetSupportedCLStandards()
 {
     static const std::vector<std::string> standards {
@@ -384,10 +453,11 @@ std::string ToLibclangStandard(const std::string &requested)
 std::vector<std::string> BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard)
 {
     const auto requested = ToLibclangStandard(requestedStandard);
-    return BuildDefaultTranslationOptions(SelectFileCLStandard(requested, target));
+    return BuildDefaultTranslationOptions(SelectFileCLStandard(requested, target), target.capabilities);
 }
 
-std::vector<std::string> BuildDefaultTranslationOptions(const std::string &clStandard)
+std::vector<std::string> BuildDefaultTranslationOptions(
+    const std::string &clStandard, const std::optional<DeviceCapabilities> &capabilities)
 {
     std::vector<std::string> options;
     options.push_back("-x");
@@ -395,9 +465,21 @@ std::vector<std::string> BuildDefaultTranslationOptions(const std::string &clSta
     // opencl-c.h declares the image functions even without __opencl_c_images, and the errors
     // that follow must not make libclang give up. The editor doesn't report them.
     options.push_back("-ferror-limit=0");
+
     if (!clStandard.empty())
     {
         options.push_back("-cl-std=" + clStandard);
+    }
+
+    if (capabilities)
+    {
+        AppendDeviceOptions(clStandard, *capabilities, options);
+    }
+    else
+    {
+        // With no device to match, offer everything: opencl-c.h enables the optional
+        // features and extensions for SPIR and SPIR-V targets.
+        options.push_back("--target=spir64-unknown-unknown");
     }
     return options;
 }
