@@ -18,6 +18,17 @@
 namespace ocls {
 
 /**
+ The command-line arguments that would be passed to the \c clang executable if it were
+ being invoked out-of-process, for each language. The following options are ignored:
+ '-c', '-emit-ast', '-fsyntax-only' (which is the default), and '-o \<output file>'.
+ */
+struct TranslationOptions
+{
+    std::vector<std::string> c;   // OpenCL C files
+    std::vector<std::string> cxx; // C++ for OpenCL files
+};
+
+/**
  Owns the lifecycle of libclang translation units and their backing file
  content, plus the shared header cache and translation options.
  */
@@ -30,17 +41,12 @@ struct ITranslationUnitStore
     virtual void OnFileClose(const std::string &filePath) = 0;
 
     /**
-     * Set the command-line arguments that would be
-     * passed to the \c clang executable if it were being invoked out-of-process.
-     * These command-line options will be parsed and will affect how the translation
-     * unit is parsed. Note that the following options are ignored: '-c',
-     * '-emit-ast', '-fsyntax-only' (which is the default), and '-o \<output file>'.
-     *
+     * Sets the options that files are parsed with, by their language.
      * Open files are parsed anew if the options change.
      *
      * \see BuildTranslationOptions
      */
-    virtual void SetTranslationOptions(const std::vector<std::string> &options) = 0;
+    virtual void SetTranslationOptions(const TranslationOptions &options) = 0;
 
     /**
      * Saves embedded OpenCL headers to disk
@@ -74,7 +80,7 @@ const std::vector<std::string> &GetSupportedCLStandards();
 
  \see SelectFileCLStandard
  */
-std::vector<std::string> BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard);
+TranslationOptions BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard);
 
 /**
  Options for parsing a kernel. With \c capabilities, only the device's extensions

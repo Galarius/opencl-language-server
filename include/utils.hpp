@@ -52,6 +52,9 @@ bool EndsWith(const std::string& str, const std::string& suffix);
 // ASCII only
 std::string ToLower(std::string str);
 
+// Whether the file is C++ for OpenCL, by its .clcpp extension in any case
+bool IsCXXKernel(const std::string& filePath);
+
 inline std::string FormatBool(bool flag)
 {
     return flag ? "yes" : "no";

@@ -36,6 +36,13 @@ std::string SelectCLStandard(
     const std::string &openclCVersion, 
     const std::vector<uint32_t> &allVersions);
 
+/**
+ The \c -cl-std value for C++ for OpenCL on a device with \c cl_ext_cxx_for_opencl.
+
+ \param numericVersion CL_DEVICE_CXX_FOR_OPENCL_NUMERIC_VERSION_EXT
+ */
+std::string SelectCXXStandard(uint32_t numericVersion);
+
 std::shared_ptr<ICLInfo> CreateCLInfo();
 
 } // namespace ocls

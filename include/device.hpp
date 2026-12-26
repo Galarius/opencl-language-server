@@ -84,7 +84,9 @@ public:
 
     LanguageTarget GetLanguageTarget() const
     {
-        return {m_cl_standard, m_capabilities};
+        // C++ can still be parsed for a device that doesn't build it
+        const bool buildsCXX = m_capabilities && !m_capabilities->cxxStandard.empty();
+        return {m_cl_standard, buildsCXX ? m_capabilities->cxxStandard : "CLC++", m_capabilities};
     }
 
 private:

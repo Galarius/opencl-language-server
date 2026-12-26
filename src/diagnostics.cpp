@@ -95,14 +95,20 @@ std::string FindCLStandard(const std::string& buildOptions)
     return standard;
 }
 
-std::string ComposeBuildOptions(const std::string& buildOptions, const ocls::Device& device)
+std::string ComposeBuildOptions(
+    const std::string& buildOptions, const ocls::Device& device, bool isCXX)
 {
-    if (!FindCLStandard(buildOptions).empty())
+    const auto requested = FindCLStandard(buildOptions);
+    const auto standard = SelectFileCLStandard(isCXX, requested, device.GetLanguageTarget());
+    if (standard == requested)
     {
         return buildOptions;
     }
-    const auto separator = buildOptions.empty() ? "" : " ";
-    return buildOptions + separator + clstdBuildOption + "=" + device.GetCLStandard();
+    // Drop a version of OpenCL C that was set for a C++ file
+    auto options = std::regex_replace(buildOptions, std::regex(clstdPattern), "");
+    utils::Trim(options);
+    const auto separator = options.empty() ? "" : " ";
+    return options + separator + clstdBuildOption + "=" + standard;
 }
 
 // From the bytes that the compiler counts to the UTF-16 code units that LSP counts
@@ -452,6 +458,15 @@ std::string Diagnostics::GetBuildLog(const Source& source)
         throw std::runtime_error("missing OpenCL device");
     }
     logger()->trace("Getting diagnostics...");
+    // Building would only fail on the first C++ construct. Unless C++ is asked for in the
+    // build options, which may be for a device that doesn't report the extension, say why.
+    const auto& capabilities = m_device->GetCapabilities();
+    if (utils::IsCXXKernel(source.filePath) && capabilities && capabilities->cxxStandard.empty() &&
+        !IsCXXStandard(FindCLStandard(m_buildOptions)))
+    {
+        return MakeBuildError(
+            "the selected device can't build C++ for OpenCL, it doesn't support cl_ext_cxx_for_opencl");
+    }
     return BuildSource(source);
 }
 
@@ -520,7 +535,7 @@ std::string Diagnostics::BuildSource(const Source& source) const
     {
         throw std::runtime_error("missing OpenCL device");
     }
-    const auto options = ComposeBuildOptions(m_buildOptions, *m_device);
+    const auto options = ComposeBuildOptions(m_buildOptions, *m_device, utils::IsCXXKernel(source.filePath));
 
     logger()->debug("Building program with options: {}", options);
     std::vector<cl::Device> ds {(*m_device).getUnderlyingDevice()};

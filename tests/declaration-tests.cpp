@@ -46,7 +46,7 @@ protected:
         auto options = BuildDefaultTranslationOptions("cl1.2");
         store = CreateTranslationUnitStore();
         store->SaveHeaders(); // without opencl-c.h, the 'GetDefinitions' cascades into broken cursor resolution
-        store->SetTranslationOptions(options);
+        store->SetTranslationOptions({options, options});
         declaration = CreateDeclaration(store);
         
         store->OnFileOpen(KERNEL_FILE, fileContent);
@@ -92,7 +92,8 @@ DeviceCapabilities AtomicCapableDevice(uint32_t addressBits)
     return {
         {"cl_khr_fp64", "cl_APPLE_gl_sharing"},
         {"__opencl_c_atomic_order_seq_cst", "__opencl_c_atomic_scope_device", "__opencl_c_generic_address_space"},
-        addressBits};
+        addressBits,
+        ""};
 }
 
 ResolvedBuiltins Resolve(const std::function<void(ITranslationUnitStore &)> &configure)
@@ -121,7 +122,7 @@ ResolvedBuiltins Resolve(const std::function<void(ITranslationUnitStore &)> &con
 ResolvedBuiltins Resolve(const DeviceCapabilities &capabilities)
 {
     return Resolve([&](ITranslationUnitStore &store) {
-        store.SetTranslationOptions(BuildTranslationOptions({"CL3.0", capabilities}, ""));
+        store.SetTranslationOptions(BuildTranslationOptions({"CL3.0", "CLC++", capabilities}, ""));
     });
 }
 

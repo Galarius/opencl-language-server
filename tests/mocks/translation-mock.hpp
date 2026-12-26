@@ -17,7 +17,7 @@ public:
     MOCK_METHOD(void, OnFileOpen, (const std::string &, const std::string &), (override));
     MOCK_METHOD(void, OnFileChange, (const std::string &, const std::string &), (override));
     MOCK_METHOD(void, OnFileClose, (const std::string &), (override));
-    MOCK_METHOD(void, SetTranslationOptions, (const std::vector<std::string> &), (override));
+    MOCK_METHOD(void, SetTranslationOptions, (const ocls::TranslationOptions &), (override));
     MOCK_METHOD(void, SaveHeaders, (), (override));
 
     MOCK_METHOD(CXTranslationUnit, GetTranslationUnit, (const std::string &), (const override));

@@ -45,7 +45,7 @@ protected:
         auto options = BuildDefaultTranslationOptions("cl1.2");
         store = CreateTranslationUnitStore();
         store->SaveHeaders(); // without opencl-c.h, the 'GetDefinitions' cascades into broken cursor resolution
-        store->SetTranslationOptions(options);
+        store->SetTranslationOptions({options, options});
         definition = CreateDefinition(store);
         
         store->OnFileOpen(KERNEL_FILE, fileContent);

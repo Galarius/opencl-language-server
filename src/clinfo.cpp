@@ -38,6 +38,11 @@ struct NameVersion
 #define CL_DEVICE_OPENCL_C_FEATURES 0x106F
 #endif
 
+// Apple's headers don't have cl_ext_cxx_for_opencl
+#ifndef CL_DEVICE_CXX_FOR_OPENCL_NUMERIC_VERSION_EXT
+#define CL_DEVICE_CXX_FOR_OPENCL_NUMERIC_VERSION_EXT 0x4230
+#endif
+
 const std::unordered_map<cl_bool, std::string> booleanChoices {
     {CL_TRUE, "CL_TRUE"},
     {CL_FALSE, "CL_FALSE"},
@@ -534,6 +539,15 @@ std::optional<ocls::DeviceCapabilities> GetDeviceCapabilities(const cl::Device& 
             capabilities.features.emplace_back(item.name);
         }
         capabilities.addressBits = device.getInfo<CL_DEVICE_ADDRESS_BITS>();
+        const auto& names = capabilities.extensions;
+        if (std::find(names.begin(), names.end(), "cl_ext_cxx_for_opencl") != names.end())
+        {
+            cl_uint version = 0;
+            // the oldest version applies if the query fails
+            clGetDeviceInfo(
+                device(), CL_DEVICE_CXX_FOR_OPENCL_NUMERIC_VERSION_EXT, sizeof(version), &version, nullptr);
+            capabilities.cxxStandard = ocls::SelectCXXStandard(version);
+        }
         return capabilities;
     }
     catch (const cl::Error& err)
@@ -692,6 +706,16 @@ public:
 } // namespace
 
 namespace ocls {
+
+std::string SelectCXXStandard(uint32_t numericVersion)
+{
+    // The versions are 1.0 and 2021. The specifications don't tell how 2021 is encoded, as it
+    // doesn't fit the major number of a cl_version: take 202100, or anything newer than 1.0.
+    constexpr uint32_t version10 = 1u << 22;
+    // the patch number doesn't make a newer language
+    const bool isNewer = (numericVersion >> 12) > (version10 >> 12);
+    return isNewer || numericVersion == 202100 ? "CLC++2021" : "CLC++";
+}
 
 std::string SelectCLStandard(const std::string &openclCVersion, const std::vector<uint32_t> &allVersions)
 {

@@ -61,6 +61,19 @@ A client that supports `workspace/configuration` may also provide them as the
 | `formattingStyle` | Same values as the `-style` option of `clang-format`, or `Visual Studio`. Defaults to `file`. |
 | `formattingFallbackStyle` | Style used when `formattingStyle` is `file` and there is no `.clang-format` file. Defaults to `LLVM`. |
 
+### Language version
+
+The language follows the file extension:
+
+- `.clcpp` files are C++ for OpenCL: `CLC++2021` if the selected device reports it, otherwise
+  `CLC++`. Only devices with `cl_ext_cxx_for_opencl` can build them; with other devices,
+  completion and navigation still work, and diagnostics say that the device can't build the file.
+- Other files are OpenCL C, in the version of the selected device, up to 3.0.
+
+`-cl-std` in `buildOptions` overrides this, except that a version of OpenCL C (such as `CL2.0`)
+doesn't apply to `.clcpp` files. With no device selected, completion and navigation use the newest
+versions, `CL3.0` and `CLC++2021`.
+
 ## CLI
 
 The language server communicates with a client using JSON-RPC protocol.  

@@ -83,7 +83,7 @@ public:
     void OnFileOpen(const std::string &filePath, const std::string &content) override;
     void OnFileChange(const std::string &filePath, const std::string &content) override;
     void OnFileClose(const std::string &filePath) override;
-    void SetTranslationOptions(const std::vector<std::string> &options) override;
+    void SetTranslationOptions(const TranslationOptions &options) override;
 
     void SaveHeaders() override;
 
@@ -96,6 +96,7 @@ private:
     // Creates the translation unit of an open file
     void Parse(const std::string &filePath, const std::string &content);
 
+
     // The options completed with the includes of the saved headers
     std::vector<std::string> AddHeaderOptions(std::vector<std::string> options) const;
 
@@ -105,7 +106,9 @@ private:
     std::optional<fs::path> m_headersDir;
     // Headers that are available in \c m_headersDir
     std::vector<std::string> m_headers;
+    // For OpenCL C and C++ for OpenCL files
     std::vector<std::string> m_args;
+    std::vector<std::string> m_cxxArgs;
     std::unordered_map<std::string, std::string> m_fileContents;
     std::unordered_map<std::string, TranslationUnitEntry> m_translationUnits;
 };
@@ -215,9 +218,10 @@ void TranslationUnitStore::Parse(const std::string &filePath, const std::string 
     options |= CXTranslationUnit_KeepGoing;
     options |= CXTranslationUnit_IgnoreNonErrorsFromIncludedFiles;
 
+    const auto &args = utils::IsCXXKernel(filePath) ? m_cxxArgs : m_args;
     std::vector<const char *> cargs;
-    cargs.reserve(m_args.size());
-    for (const auto &arg : m_args)
+    cargs.reserve(args.size());
+    for (const auto &arg : args)
     {
         cargs.push_back(arg.c_str());
     }
@@ -307,16 +311,19 @@ std::vector<std::string> TranslationUnitStore::AddHeaderOptions(std::vector<std:
     return options;
 }
 
-void TranslationUnitStore::SetTranslationOptions(const std::vector<std::string> &options)
+void TranslationUnitStore::SetTranslationOptions(const TranslationOptions &options)
 {
-    auto args = AddHeaderOptions(options);
-    if (args == m_args)
+    auto args = AddHeaderOptions(options.c);
+    auto cxxArgs = AddHeaderOptions(options.cxx);
+    if (args == m_args && cxxArgs == m_cxxArgs)
     {
         return;
     }
     m_args = std::move(args);
+    m_cxxArgs = std::move(cxxArgs);
 
     logger()->debug("TranslationUnitStore::SetTranslationOptions - {}", utils::FormatVector(m_args));
+    logger()->debug("TranslationUnitStore::SetTranslationOptions, C++ - {}", utils::FormatVector(m_cxxArgs));
 
     // We need to re-parse sources with new options
     DestroyTranslationUnits();
@@ -450,10 +457,14 @@ std::string ToLibclangStandard(const std::string &requested)
 
 } // namespace
 
-std::vector<std::string> BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard)
+TranslationOptions BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard)
 {
     const auto requested = ToLibclangStandard(requestedStandard);
-    return BuildDefaultTranslationOptions(SelectFileCLStandard(requested, target), target.capabilities);
+    const auto options = [&](bool isCXX) {
+        return BuildDefaultTranslationOptions(
+            SelectFileCLStandard(isCXX, requested, target), target.capabilities);
+    };
+    return {options(false), options(true)};
 }
 
 std::vector<std::string> BuildDefaultTranslationOptions(

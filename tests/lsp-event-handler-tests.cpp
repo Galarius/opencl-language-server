@@ -613,7 +613,7 @@ TEST_F(LSPTest, OnConfiguration_shouldSetTranslationOptionsWithTheRequestedStand
     nlohmann::json data = R"({"result": [["-cl-std=CL1.2"], 100, 1, "LLVM", ""]})"_json;
     EXPECT_CALL(*mockDiagnostics, GetRequestedCLStandard()).WillOnce(::testing::Return("CL1.2"));
     const auto withStandard =
-        ::testing::Contains("-cl-std=CL1.2");
+        ::testing::Field(&ocls::TranslationOptions::c, ::testing::Contains("-cl-std=CL1.2"));
     EXPECT_CALL(*mockStore, SetTranslationOptions(withStandard)).Times(1);
 
     handler->OnConfiguration(data);

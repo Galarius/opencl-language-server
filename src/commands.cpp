@@ -182,7 +182,7 @@ int CompletionSubCommand::Execute()
         auto options = BuildDefaultTranslationOptions(clVersion);
         auto store = CreateTranslationUnitStore();
         store->SaveHeaders();
-        store->SetTranslationOptions(options);
+        store->SetTranslationOptions({options, options});
         auto completion = CreateCompletion(store);
 
         if (!fs::exists(kernel))
@@ -407,7 +407,7 @@ int LocationSubCommand::Execute()
         auto options = BuildDefaultTranslationOptions(clVersion);
         auto store = CreateTranslationUnitStore();
         store->SaveHeaders();
-        store->SetTranslationOptions(options);
+        store->SetTranslationOptions({options, options});
         auto resolve = m_resolverFactory(store);
 
         if (!fs::exists(kernel))

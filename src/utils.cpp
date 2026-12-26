@@ -122,6 +122,11 @@ std::string ToLower(std::string str)
     return str;
 }
 
+bool IsCXXKernel(const std::string& filePath)
+{
+    return EndsWith(ToLower(filePath), ".clcpp");
+}
+
 // --- Text Position Helpers ---
 
 namespace {

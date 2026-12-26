@@ -136,3 +136,25 @@ TEST(DescribeFailedBuildTest, KeepsALogThatHasAnError)
     EXPECT_EQ(DescribeFailedBuild(log, "", parsed), log);
 }
 
+TEST(BuildOptionsTest, ComposeBuildOptions_setsTheStandardOfACXXFile)
+{
+    const ocls::Device device(
+        1, "Some Device", 1, "CL3.0", ocls::DeviceCapabilities {{}, {}, 64, "CLC++2021"});
+
+    EXPECT_EQ(ComposeBuildOptions("", device, true), "-cl-std=CLC++2021");
+    EXPECT_EQ(ComposeBuildOptions("-cl-std=CL2.0 -w", device, true), "-w -cl-std=CLC++2021");
+    EXPECT_EQ(ComposeBuildOptions("-w -cl-std=CLC++", device, true), "-w -cl-std=CLC++");
+}
+
+TEST_F(DiagnosticsTest, GetDiagnostics_tellsThatTheDeviceCannotBuildCXX)
+{
+    const ocls::Device device(1, "Some Device", 1, "CL1.2", ocls::DeviceCapabilities {});
+    EXPECT_CALL(*mockCLInfo, GetDevices()).WillOnce(Return(std::vector<ocls::Device> {device}));
+    auto diagnostics = CreateDiagnostics(mockCLInfo);
+
+    const auto result = diagnostics->GetDiagnostics({"kernel.clcpp", "template <class T> T f();"});
+
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0]["range"]["start"]["line"], 0);
+    EXPECT_THAT(result[0]["message"].get<std::string>(), ::testing::HasSubstr("cl_ext_cxx_for_opencl"));
+}

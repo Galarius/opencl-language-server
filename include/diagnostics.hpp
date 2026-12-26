@@ -66,8 +66,9 @@ struct IDiagnostics
 // \c -cl-std in the build options, empty if not set
 std::string FindCLStandard(const std::string& buildOptions);
 
-// The options to build with: the device's \c -cl-std is added unless they have one
-std::string ComposeBuildOptions(const std::string& buildOptions, const ocls::Device& device);
+// The options to build a file with: its \c -cl-std is set as \c SelectFileCLStandard decides
+std::string ComposeBuildOptions(
+    const std::string& buildOptions, const ocls::Device& device, bool isCXX = false);
 
 // The log of a failed build. An error is added if none could be read from it into \c parsed,
 // so that the failure doesn't go unnoticed.
