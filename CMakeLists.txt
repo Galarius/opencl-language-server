@@ -149,6 +149,13 @@ endif()
 
 
 target_link_libraries(${PROJECT_NAME} ${conan_libs} libclang-imported embedded_resources)
+
+# Keep the built-in LLVM from clashing with the one that an OpenCL driver may load
+if(APPLE)
+  target_link_options(${PROJECT_NAME} PRIVATE "LINKER:-exported_symbol,__mh_execute_header")
+elseif(UNIX)
+  target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
 target_include_directories(${PROJECT_NAME} PRIVATE 
     "${PROJECT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_BINARY_DIR}"
