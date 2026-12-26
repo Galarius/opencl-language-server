@@ -7,7 +7,10 @@
 
 #pragma once
 
+#include "capabilities.hpp"
+
 #include <CL/opencl.hpp>
+#include <optional>
 
 namespace ocls {
 
@@ -62,6 +65,11 @@ public:
     }
 
 
+    LanguageTarget GetLanguageTarget() const
+    {
+        return {m_cl_standard};
+    }
+
 private:
     cl::Device m_device;
     uint32_t m_identifier;
@@ -70,5 +78,11 @@ private:
     /// CL, CL1.0, CL1.1, CL1.2, CL2.0, CL3.0
     std::string m_cl_standard;
 };
+
+// The selected device's target, or the one for having no device
+inline LanguageTarget GetLanguageTarget(const std::optional<Device>& device)
+{
+    return device ? device->GetLanguageTarget() : LanguageTarget {};
+}
 
 } // namespace ocls

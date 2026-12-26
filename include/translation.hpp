@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "capabilities.hpp"
 #include <clang-c/Index.h>
 
 #include <memory>
@@ -37,7 +38,7 @@ struct ITranslationUnitStore
      *
      * Open files are parsed anew if the options change.
      *
-     * \see BuildDefaultTranslationOptions
+     * \see BuildTranslationOptions
      */
     virtual void SetTranslationOptions(const std::vector<std::string> &options) = 0;
 
@@ -61,6 +62,19 @@ struct ITranslationUnitStore
 };
 
 std::shared_ptr<ITranslationUnitStore> CreateTranslationUnitStore();
+
+// The \c -cl-std values that libclang accepts
+const std::vector<std::string> &GetSupportedCLStandards();
+
+/**
+ Options to parse files the way diagnostics build them for \c target.
+
+ \c requestedStandard is \c -cl-std from the build options. A standard that libclang
+ doesn't accept is ignored, as nothing could be parsed with it.
+
+ \see SelectFileCLStandard
+ */
+std::vector<std::string> BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard);
 
 std::vector<std::string> BuildDefaultTranslationOptions(const std::string &clStandard);
 

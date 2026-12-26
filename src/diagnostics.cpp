@@ -33,6 +33,9 @@ auto logger()
 
 constexpr char clstdBuildOption[] = "-cl-std";
 
+// The option with its value, which is the second group
+constexpr char clstdPattern[] = R"((^|\s)-cl-std=(\S+))";
+
 // Goes before the source: resets the compiler's line counter, so any preamble injected before
 // it is invisible to error reporting, and names the source in the build log
 std::string MakeSourcePrefix(const std::string& filePath)
@@ -78,6 +81,28 @@ std::string DescribeFailedBuild(
     }
     const auto reason = text.empty() ? " with the options: " + options : ": " + text;
     return MakeBuildError("the device failed to build the program" + reason) + log;
+}
+
+std::string FindCLStandard(const std::string& buildOptions)
+{
+    // The last one wins, as in the compiler
+    const std::regex option(clstdPattern);
+    std::string standard;
+    for (std::sregex_iterator it(buildOptions.begin(), buildOptions.end(), option), end; it != end; ++it)
+    {
+        standard = (*it)[2];
+    }
+    return standard;
+}
+
+std::string ComposeBuildOptions(const std::string& buildOptions, const ocls::Device& device)
+{
+    if (!FindCLStandard(buildOptions).empty())
+    {
+        return buildOptions;
+    }
+    const auto separator = buildOptions.empty() ? "" : " ";
+    return buildOptions + separator + clstdBuildOption + "=" + device.GetCLStandard();
 }
 
 // From the bytes that the compiler counts to the UTF-16 code units that LSP counts
@@ -335,6 +360,7 @@ public:
     void SetMaxProblemsCount(uint64_t maxNumberOfProblems);
     void SetOpenCLDevice(uint32_t identifier);
     std::optional<ocls::Device> GetDevice() const;
+    std::string GetRequestedCLStandard() const;
     std::string GetBuildLog(const Source& source);
     nlohmann::json GetDiagnostics(const Source& source);
 
@@ -380,18 +406,11 @@ void Diagnostics::SetBuildOptions(const std::string& options)
 {
     logger()->trace("Set build options: {}", options);
     m_buildOptions = options;
-    if (m_buildOptions.empty() || m_buildOptions.find(clstdBuildOption) == std::string::npos)
-    {
-        if (m_device.has_value())
-        {
-            auto clstd = m_device->GetCLStandard();
-            logger()->trace("Adding build option {}={}", clstdBuildOption, clstd);
-            if(!m_buildOptions.empty()) {
-                m_buildOptions.append(" ");
-            }
-            m_buildOptions.append(std::string(clstdBuildOption) + "=" + clstd);
-        }
-    }
+}
+
+std::string Diagnostics::GetRequestedCLStandard() const
+{
+    return FindCLStandard(m_buildOptions);
 }
 
 void Diagnostics::SetMaxProblemsCount(uint64_t maxNumberOfProblems)
@@ -501,17 +520,18 @@ std::string Diagnostics::BuildSource(const Source& source) const
     {
         throw std::runtime_error("missing OpenCL device");
     }
+    const auto options = ComposeBuildOptions(m_buildOptions, *m_device);
 
+    logger()->debug("Building program with options: {}", options);
     std::vector<cl::Device> ds {(*m_device).getUnderlyingDevice()};
     cl::Context context(ds, nullptr, nullptr, nullptr);
     cl::Program program;
     bool failed = false;
     try
     {
-        logger()->debug("Building program with options: {}", m_buildOptions);
         std::string patchedSource = MakeSourcePrefix(source.filePath) + source.text;
         program = cl::Program(context, patchedSource, false);
-        program.build(ds, m_buildOptions.c_str());
+        program.build(ds, options.c_str());
     }
     catch (cl::Error& err)
     {
@@ -538,7 +558,7 @@ std::string Diagnostics::BuildSource(const Source& source) const
     if (failed)
     {
         const auto parsed = m_parser->ParseDiagnostics(build_log, source, m_maxNumberOfProblems);
-        build_log = DescribeFailedBuild(build_log, m_buildOptions, parsed);
+        build_log = DescribeFailedBuild(build_log, options, parsed);
     }
 
     return build_log;

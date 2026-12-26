@@ -160,7 +160,6 @@ public:
     void OnExit();
 
 private:
-    void ConfigureCompletion();
     void WriteErrorResponse(const json &data, const std::string &message);
     void SetFormattingStyle(const json &style, const json &fallbackStyle);
 
@@ -224,15 +223,6 @@ std::optional<json> LSPServerEventsHandler::GetNextResponse()
     return data;
 }
 
-void LSPServerEventsHandler::ConfigureCompletion()
-{
-    logger()->trace("LSPServerEventsHandler::ConfigureCompletion");
-    auto device = m_diagnostics->GetDevice();
-    auto clStandard = device ? device->GetCLStandard() : "CL";
-    auto options = BuildDefaultTranslationOptions(clStandard);
-    m_store->SetTranslationOptions(options);
-}
-
 void LSPServerEventsHandler::OnInitialize(const json &data)
 {
     logger()->trace("Received 'initialize' request");
@@ -288,11 +278,15 @@ void LSPServerEventsHandler::OnInitialize(const json &data)
         if (deviceID)
         {
             m_diagnostics->SetOpenCLDevice(*deviceID);
-            ConfigureCompletion();
         }
         if (buildOptions)
         {
             m_diagnostics->SetBuildOptions(*buildOptions);
+        }
+        if (deviceID || buildOptions)
+        {
+            m_store->SetTranslationOptions(BuildTranslationOptions(
+                GetLanguageTarget(m_diagnostics->GetDevice()), m_diagnostics->GetRequestedCLStandard()));
         }
         if (maxNumberOfProblems)
         {
@@ -683,13 +677,18 @@ void LSPServerEventsHandler::OnConfiguration(const json &data)
         {
             auto deviceID = result[DeviceID].get<int64_t>();
             m_diagnostics->SetOpenCLDevice(static_cast<uint32_t>(deviceID));
-            ConfigureCompletion();
         }
 
         if (result[BuildOptions].is_array())
         {
             auto options = result[BuildOptions];
             m_diagnostics->SetBuildOptions(options);
+        }
+
+        if (result[DeviceID].is_number_integer() || result[BuildOptions].is_array())
+        {
+            m_store->SetTranslationOptions(BuildTranslationOptions(
+                GetLanguageTarget(m_diagnostics->GetDevice()), m_diagnostics->GetRequestedCLStandard()));
         }
 
         SetFormattingStyle(result[FormattingStyle], result[FormattingFallbackStyle]);

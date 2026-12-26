@@ -24,6 +24,8 @@ public:
 
     MOCK_METHOD(std::optional<ocls::Device>, GetDevice, (), (const, override));
 
+    MOCK_METHOD(std::string, GetRequestedCLStandard, (), (const, override));
+
     MOCK_METHOD(std::string, GetBuildLog, (const ocls::Source&), (override));
 
     MOCK_METHOD(nlohmann::json, GetDiagnostics, (const ocls::Source&), (override));

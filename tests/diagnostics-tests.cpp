@@ -82,6 +82,22 @@ TEST_F(DiagnosticsTest, SelectDeviceBasedOnNonExistingIndex)
     EXPECT_EQ(diagnostics->GetDevice().value().GetID(), deviceID2);
 }
 
+TEST(BuildOptionsTest, FindCLStandard)
+{
+    EXPECT_EQ(FindCLStandard(""), "");
+    EXPECT_EQ(FindCLStandard("-I /tmp -cl-std=CL2.0 -w"), "CL2.0");
+    EXPECT_EQ(FindCLStandard("-cl-std=CL1.2 -cl-std=CL3.0"), "CL3.0");
+}
+
+TEST(BuildOptionsTest, ComposeBuildOptions_addsTheDeviceStandard_unlessOneIsSet)
+{
+    const ocls::Device device(1, "Some Device", 1, "CL3.0");
+
+    EXPECT_EQ(ComposeBuildOptions("", device), "-cl-std=CL3.0");
+    EXPECT_EQ(ComposeBuildOptions("-w", device), "-w -cl-std=CL3.0");
+    EXPECT_EQ(ComposeBuildOptions("-w -cl-std=CLC++", device), "-w -cl-std=CLC++");
+}
+
 TEST(DescribeFailedBuildTest, GivesALogWithoutALocationAsAnError)
 {
     const std::string log = "error: definition of macro 'fma' conflicts\r\n\n";

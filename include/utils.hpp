@@ -49,6 +49,9 @@ void Trim(std::string& s);
 
 bool EndsWith(const std::string& str, const std::string& suffix);
 
+// ASCII only
+std::string ToLower(std::string str);
+
 inline std::string FormatBool(bool flag)
 {
     return flag ? "yes" : "no";

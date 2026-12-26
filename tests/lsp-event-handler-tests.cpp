@@ -607,3 +607,14 @@ TEST_F(LSPTest, OnExit_shouldExitWithSuccessAfterShutdownCall)
     EXPECT_CALL(*mockExitHandler, OnExit(EXIT_SUCCESS)).Times(1);
     handler->OnExit();
 }
+
+TEST_F(LSPTest, OnConfiguration_shouldSetTranslationOptionsWithTheRequestedStandard)
+{
+    nlohmann::json data = R"({"result": [["-cl-std=CL1.2"], 100, 1, "LLVM", ""]})"_json;
+    EXPECT_CALL(*mockDiagnostics, GetRequestedCLStandard()).WillOnce(::testing::Return("CL1.2"));
+    const auto withStandard =
+        ::testing::Contains("-cl-std=CL1.2");
+    EXPECT_CALL(*mockStore, SetTranslationOptions(withStandard)).Times(1);
+
+    handler->OnConfiguration(data);
+}

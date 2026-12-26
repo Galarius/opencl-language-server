@@ -57,9 +57,17 @@ struct IDiagnostics
     virtual void SetOpenCLDevice(uint32_t identifier) = 0;
 
     virtual std::optional<ocls::Device> GetDevice() const = 0;
+    // \c -cl-std from the build options, empty if not set
+    virtual std::string GetRequestedCLStandard() const = 0;
     virtual std::string GetBuildLog(const Source& source) = 0;
     virtual nlohmann::json GetDiagnostics(const Source& source) = 0;
 };
+
+// \c -cl-std in the build options, empty if not set
+std::string FindCLStandard(const std::string& buildOptions);
+
+// The options to build with: the device's \c -cl-std is added unless they have one
+std::string ComposeBuildOptions(const std::string& buildOptions, const ocls::Device& device);
 
 // The log of a failed build. An error is added if none could be read from it into \c parsed,
 // so that the failure doesn't go unnoticed.

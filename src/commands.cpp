@@ -35,26 +35,6 @@ auto logger()
     return spdlog::get(ocls::LogName::main);
 }
 
-std::list<const char*> clVersions = {
-    "cl",
-    "CL",
-    "cl1.0",
-    "CL1.0",
-    "cl1.1",
-    "CL1.1",
-    "cl1.2",
-    "CL1.2",
-    "cl2.0",
-    "CL2.0",
-    "cl3.0",
-    "CL3.0",
-    "clc++",
-    "CLC++",
-    "clc++1.0",
-    "CLC++1.0",
-    "clc++2021",
-    "CLC++2021"};
-
 // Replaces the content atomically, like `clang-format -i` does
 void OverwriteFile(const std::string& fileName, const std::string& content)
 {
@@ -182,7 +162,7 @@ CompletionSubCommand::CompletionSubCommand(CLI::App& app)
 
     // https://clang.llvm.org/docs/ClangCommandLineReference.html
     cmd->add_option("--cl-std", clVersion, "OpenCL version")
-       ->check(CLI::IsMember(clVersions))
+       ->check(CLI::IsMember(GetSupportedCLStandards()))
        ->required(true)
        ->capture_default_str();
     cmd->add_option("-l,--line", line, "line number (1-based)")
@@ -407,7 +387,7 @@ LocationSubCommand::LocationSubCommand(
 
     // https://clang.llvm.org/docs/ClangCommandLineReference.html
     cmd->add_option("--cl-std", clVersion, "OpenCL version")
-       ->check(CLI::IsMember(clVersions))
+       ->check(CLI::IsMember(GetSupportedCLStandards()))
        ->required(true)
        ->capture_default_str();
     cmd->add_option("-l,--line", line, "line number (1-based)")

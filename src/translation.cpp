@@ -14,6 +14,7 @@
 #include <clang-c/Index.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/Support/Path.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <unordered_map>
@@ -348,11 +349,52 @@ std::shared_ptr<ITranslationUnitStore> CreateTranslationUnitStore()
     return std::make_shared<TranslationUnitStore>();
 }
 
+const std::vector<std::string> &GetSupportedCLStandards()
+{
+    static const std::vector<std::string> standards {
+        "cl", "CL", "cl1.0", "CL1.0", "cl1.1", "CL1.1", "cl1.2", "CL1.2", "cl2.0", "CL2.0",
+        "cl3.0", "CL3.0", "clc++", "CLC++", "clc++1.0", "CLC++1.0", "clc++2021", "CLC++2021"};
+    return standards;
+}
+
+namespace {
+
+// The -cl-std to give libclang for a requested one, empty if it can't take it
+std::string ToLibclangStandard(const std::string &requested)
+{
+    // TODO: pass CL3.1 once the bundled libclang accepts it, 20.1 does not
+    if (utils::ToLower(requested) == "cl3.1")
+    {
+        return "CL3.0";
+    }
+    const auto &supported = GetSupportedCLStandards();
+    if (std::find(supported.begin(), supported.end(), requested) != supported.end())
+    {
+        return requested;
+    }
+    if (!requested.empty())
+    {
+        logger()->warn("Ignoring -cl-std={} for the editor, libclang doesn't accept it", requested);
+    }
+    return {};
+}
+
+} // namespace
+
+std::vector<std::string> BuildTranslationOptions(const LanguageTarget &target, const std::string &requestedStandard)
+{
+    const auto requested = ToLibclangStandard(requestedStandard);
+    return BuildDefaultTranslationOptions(SelectFileCLStandard(requested, target));
+}
+
 std::vector<std::string> BuildDefaultTranslationOptions(const std::string &clStandard)
 {
     std::vector<std::string> options;
     options.push_back("-x");
     options.push_back("cl");
+    // opencl-c.h declares the image functions even without __opencl_c_images, and the errors
+    // that follow must not make libclang give up. The editor doesn't report them.
+    options.push_back("-ferror-limit=0");
     if (!clStandard.empty())
     {
         options.push_back("-cl-std=" + clStandard);
