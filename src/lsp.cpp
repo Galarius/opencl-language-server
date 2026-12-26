@@ -263,6 +263,10 @@ void LSPServerEventsHandler::OnInitialize(const json &data)
         m_capabilities.hasDeclarationLinkSupport = hasDeclarationLinkSupport->get<bool>();
     }
 
+    auto relatedInformation =
+        GetNestedValue(data, {"params", "capabilities", "textDocument", "publishDiagnostics", "relatedInformation"});
+    m_diagnostics->SetRelatedInformationSupport(relatedInformation && relatedInformation->get<bool>());
+
     auto configuration = GetNestedValue(data, {"params", "initializationOptions", "configuration"});
     if (configuration)
     {

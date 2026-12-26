@@ -174,6 +174,17 @@ TEST_F(LSPTest, OnInitialize_shouldBuildResponse_andCallDiagnosticsSetters)
     EXPECT_EQ(*response, expectedResponse);
 }
 
+TEST_F(LSPTest, OnInitialize_shouldPassRelatedInformationSupportToDiagnostics)
+{
+    ::testing::InSequence sequence;
+    EXPECT_CALL(*mockDiagnostics, SetRelatedInformationSupport(true));
+    EXPECT_CALL(*mockDiagnostics, SetRelatedInformationSupport(false));
+
+    handler->OnInitialize(
+        R"({"id": "1", "params": {"capabilities": {"textDocument": {"publishDiagnostics": {"relatedInformation": true}}}}})"_json);
+    handler->OnInitialize(R"({"id": "2", "params": {"capabilities": {}}})"_json);
+}
+
 TEST_F(LSPTest, OnInitialize_withMissingConfigurationFields_shouldBuildResponse_andNotCallDiagnosticsSetters)
 {
     nlohmann::json testData = R"({

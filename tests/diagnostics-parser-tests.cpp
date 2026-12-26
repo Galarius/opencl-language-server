@@ -339,3 +339,29 @@ TEST_F(HeaderDiagnosticsTest, AttachesANoteToTheErrorPastANoteOfTheSource)
     ASSERT_EQ(result[0]["relatedInformation"].size(), 1);
     EXPECT_FALSE(result[1].contains("relatedInformation"));
 }
+
+TEST_F(HeaderDiagnosticsTest, GivesNotesAsDiagnosticsWithoutRelatedInformationSupport)
+{
+    const auto log = "kernel.cl:2:1: error: no matching function for call to 'fma'\n"
+                     "/remapped/opencl-c.h:7957:21: note: candidate function not viable\n" +
+        header.string() + ":1:6: note: 'helper' declared here\n" +
+        header.string() + ":1:1: error: unknown type name 'x'\n";
+
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(log, source, 10, false);
+
+    const auto name = header.filename().string();
+    ASSERT_EQ(result.size(), 4);
+    for (const auto& diagnostic : result)
+    {
+        EXPECT_FALSE(diagnostic.contains("relatedInformation"));
+    }
+    EXPECT_EQ(result[1]["message"], "opencl-c.h: candidate function not viable");
+    EXPECT_EQ(result[1]["range"], result[0]["range"]);
+    EXPECT_EQ(result[1]["severity"], 3);
+    EXPECT_EQ(result[2]["message"], name + ":1: 'helper' declared here");
+    EXPECT_EQ(result[2]["range"], result[0]["range"]);
+    EXPECT_EQ(result[3]["message"], name + ":1: unknown type name 'x'");
+    // such notes count toward the limit
+    EXPECT_EQ(CreateDiagnosticsParser()->ParseDiagnostics(log, source, 2, false).size(), 2);
+}
+

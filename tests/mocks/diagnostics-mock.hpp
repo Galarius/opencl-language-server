@@ -22,6 +22,8 @@ public:
 
     MOCK_METHOD(void, SetOpenCLDevice, (uint32_t), (override));
 
+    MOCK_METHOD(void, SetRelatedInformationSupport, (bool), (override));
+
     MOCK_METHOD(std::optional<ocls::Device>, GetDevice, (), (const, override));
 
     MOCK_METHOD(std::string, GetRequestedCLStandard, (), (const, override));

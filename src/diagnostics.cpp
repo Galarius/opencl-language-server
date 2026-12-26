@@ -229,20 +229,43 @@ public:
         return {{"location", {{"uri", utils::FilePathToUri(path.u8string())}, {"range", range}}}, {"message", message}};
     }
 
+    // The name of a header, with the line of the match unless related information links to it
+    std::string GetHeaderLabel(const std::smatch& matches, bool hasRelatedInformationSupport)
+    {
+        const auto name = std::filesystem::u8path(matches[1].str()).filename().u8string();
+        return hasRelatedInformationSupport ? name : name + ":" + matches[2].str();
+    }
+
     // Puts a header's error or warning on the line of the source that includes the header
     nlohmann::json CreateHeaderDiagnostic(
-        const std::smatch& matches, const std::string& name, long includeLine)
+        const std::smatch& matches, const std::string& name, long includeLine,
+        bool hasRelatedInformationSupport)
     {
         auto diagnostic = CreateDiagnostic(matches, name);
-        auto related = CreateRelatedInformation(matches);
         diagnostic["range"] = CreateRange(includeLine, 0);
-        diagnostic["message"] = std::filesystem::u8path(matches[1].str()).filename().u8string() + ": " +
+        diagnostic["message"] = GetHeaderLabel(matches, hasRelatedInformationSupport) + ": " +
             diagnostic["message"].get<std::string>();
-        diagnostic["relatedInformation"] = nlohmann::json::array({std::move(related)});
+        if (hasRelatedInformationSupport)
+        {
+            diagnostic["relatedInformation"] =
+                nlohmann::json::array({CreateRelatedInformation(matches)});
+        }
         return diagnostic;
     }
 
-    nlohmann::json ParseDiagnostics(const std::string& buildLog, const Source& source, uint64_t problemsLimit)
+    // A note as a diagnostic of its own, placed where the problem that it explains is
+    nlohmann::json CreateSeparateNote(
+        const std::smatch& matches, const std::string& name, const std::string& label,
+        const nlohmann::json& problem)
+    {
+        auto note = CreateDiagnostic(matches, name);
+        note["range"] = problem.at("range");
+        note["message"] = label + ": " + note["message"].get<std::string>();
+        return note;
+    }
+
+    nlohmann::json ParseDiagnostics(
+        const std::string& buildLog, const Source& source, uint64_t problemsLimit, bool hasRelatedInformationSupport)
     {
         const auto name = std::filesystem::u8path(source.filePath).filename().u8string();
         nlohmann::json diagnostics = nlohmann::json::array();
@@ -287,17 +310,15 @@ public:
             try {
                 const auto origin = FindHiddenOrigin(matches);
                 const bool isNote = ParseSeverity(matches[4]) == DiagnosticSeverity::information;
-                if (!origin.empty() && isNote && problem)
+                const bool header = (origin.empty() || !isNote) && IsHeader(file, source);
+                // a note of a problem, which can't be shown on a line of its own
+                const bool isAttached = isNote && problem && (!origin.empty() || header);
+                if (isAttached && hasRelatedInformationSupport)
                 {
                     auto& explained = diagnostics[*problem];
-                    explained["relatedInformation"].push_back(CreateHiddenNote(matches, origin, explained, source));
-                    continue;
-                }
-
-                const bool header = IsHeader(file, source);
-                if (header && isNote && problem)
-                {
-                    diagnostics[*problem]["relatedInformation"].push_back(CreateRelatedInformation(matches));
+                    explained["relatedInformation"].push_back(
+                        origin.empty() ? CreateRelatedInformation(matches)
+                                       : CreateHiddenNote(matches, origin, explained, source));
                     continue;
                 }
 
@@ -312,8 +333,15 @@ public:
                     break;
                 }
                 ++count;
-                auto diagnostic = header ? CreateHeaderDiagnostic(matches, name, includeLines[file])
-                                         : CreateDiagnostic(matches, name);
+                if (isAttached)
+                {
+                    const auto label = origin.empty() ? GetHeaderLabel(matches, false) : origin;
+                    diagnostics.emplace_back(CreateSeparateNote(matches, name, label, diagnostics[*problem]));
+                    continue;
+                }
+                auto diagnostic = header
+                    ? CreateHeaderDiagnostic(matches, name, includeLines[file], hasRelatedInformationSupport)
+                    : CreateDiagnostic(matches, name);
                 // a header that is on disk has its line linked already
                 if (!header && !origin.empty())
                 {
@@ -365,6 +393,7 @@ public:
     void SetBuildOptions(const std::string& options);
     void SetMaxProblemsCount(uint64_t maxNumberOfProblems);
     void SetOpenCLDevice(uint32_t identifier);
+    void SetRelatedInformationSupport(bool isSupported);
     std::optional<ocls::Device> GetDevice() const;
     std::string GetRequestedCLStandard() const;
     std::string GetBuildLog(const Source& source);
@@ -381,6 +410,7 @@ private:
     std::optional<ocls::Device> m_device;
     std::string m_buildOptions;
     uint64_t m_maxNumberOfProblems = INT8_MAX;
+    bool m_hasRelatedInformationSupport = true;
 };
 
 Diagnostics::Diagnostics(std::shared_ptr<ICLInfo> clInfo, std::shared_ptr<IDiagnosticsParser> parser)
@@ -446,6 +476,12 @@ void Diagnostics::SetOpenCLDevice(uint32_t identifier)
     logger()->debug("Selected OpenCL device: {}", (*m_device).GetDescription());
 }
 
+void Diagnostics::SetRelatedInformationSupport(bool isSupported)
+{
+    logger()->trace("Related information is supported: {}", isSupported);
+    m_hasRelatedInformationSupport = isSupported;
+}
+
 std::optional<ocls::Device> Diagnostics::GetDevice() const
 {
     return m_device;
@@ -474,7 +510,8 @@ nlohmann::json Diagnostics::GetDiagnostics(const Source& source)
 {
     std::string buildLog = GetBuildLog(source);
     logger()->trace("BuildLog:\n{}", buildLog);
-    auto diagnostics = m_parser->ParseDiagnostics(buildLog, source, m_maxNumberOfProblems);
+    auto diagnostics = m_parser->ParseDiagnostics(
+        buildLog, source, m_maxNumberOfProblems, m_hasRelatedInformationSupport);
     ConvertColumns(diagnostics, source.text);
     return diagnostics;
 }

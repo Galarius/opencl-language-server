@@ -42,9 +42,11 @@ struct IDiagnosticsParser
 
     virtual std::tuple<std::string, long, long, DiagnosticSeverity, std::string> ParseMatch(const std::smatch& matches) = 0;
     // Entries of the headers that \c source includes, and notes that point at what can't be shown,
-    // are given as \c relatedInformation of their diagnostic
+    // are given as \c relatedInformation of their diagnostic. For clients that don't support it,
+    // such notes are diagnostics of their own.
     virtual nlohmann::json ParseDiagnostics(
-        const std::string& buildLog, const Source& source, uint64_t problemsLimit) = 0;
+        const std::string& buildLog, const Source& source, uint64_t problemsLimit,
+        bool hasRelatedInformationSupport = true) = 0;
 };
 
 struct IDiagnostics
@@ -55,6 +57,8 @@ struct IDiagnostics
     virtual void SetBuildOptions(const std::string& options) = 0;
     virtual void SetMaxProblemsCount(uint64_t maxNumberOfProblems) = 0;
     virtual void SetOpenCLDevice(uint32_t identifier) = 0;
+    // Whether the client takes \c relatedInformation, it does unless said otherwise
+    virtual void SetRelatedInformationSupport(bool isSupported) = 0;
 
     virtual std::optional<ocls::Device> GetDevice() const = 0;
     // \c -cl-std from the build options, empty if not set
