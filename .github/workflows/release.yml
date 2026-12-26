@@ -6,19 +6,45 @@ on:
       - '[0-9]+.*'
 
 jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check that the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points to a commit that isn't on main"
+            exit 1
+          fi
+
+      - name: Check that the tag matches the version
+        run: |
+          version=$(cat version)
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in the version file"
+            exit 1
+          fi
+
   windows:
+    needs: verify
     name: Windows
     uses: ./.github/workflows/release-windows.yml
     with:
       python-version: '3.13'
 
   linux:
+    needs: verify
     name: Linux
     uses: ./.github/workflows/release-linux.yml
     with:
       python-version: '3.13'
 
   macos:
+    needs: verify
     name: macOS
     uses: ./.github/workflows/release-macos.yml
     with:
