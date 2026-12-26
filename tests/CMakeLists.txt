@@ -1,6 +1,7 @@
 set(TESTS_PROJECT_NAME ${PROJECT_NAME}-tests)
 set(sources
     clinfo.cpp
+    clinfo_properties.cpp
     diagnostics.cpp
     diagnostics_parser.cpp
     jsonrpc.cpp

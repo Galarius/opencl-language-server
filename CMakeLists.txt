@@ -73,6 +73,7 @@ endif()
 
 set(headers
     clinfo.hpp
+    clinfo_properties.hpp
     device.hpp
     diagnostics.hpp
     translation.hpp
@@ -92,6 +93,7 @@ set(headers
 )
 set(sources
     clinfo.cpp
+    clinfo_properties.cpp
     diagnostics.cpp
     diagnostics_parser.cpp
     translation.cpp
