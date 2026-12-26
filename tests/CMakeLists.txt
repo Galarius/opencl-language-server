@@ -29,6 +29,7 @@ set(test_sources
     lsp-event-handler-tests.cpp
     utils-tests.cpp
     formatting-tests.cpp
+    translation-tests.cpp
     main.cpp
 )
 set(libs GTest::gmock nlohmann_json::nlohmann_json spdlog::spdlog OpenCL::HeadersCpp uriparser::uriparser)

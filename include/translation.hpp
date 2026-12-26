@@ -35,6 +35,8 @@ struct ITranslationUnitStore
      * unit is parsed. Note that the following options are ignored: '-c',
      * '-emit-ast', '-fsyntax-only' (which is the default), and '-o \<output file>'.
      *
+     * Open files are parsed anew if the options change.
+     *
      * \see BuildDefaultTranslationOptions
      */
     virtual void SetTranslationOptions(const std::vector<std::string> &options) = 0;

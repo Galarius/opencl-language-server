@@ -90,6 +90,12 @@ public:
 private:
     void DestroyTranslationUnits() noexcept;
 
+    // Creates the translation unit of an open file
+    void Parse(const std::string &filePath, const std::string &content);
+
+    // The options completed with the includes of the saved headers
+    std::vector<std::string> AddHeaderOptions(std::vector<std::string> options) const;
+
     std::vector<CXUnsavedFile> BuildUnsavedPool(const std::string &filePath, const std::string &content);
 
 private:
@@ -183,7 +189,11 @@ void TranslationUnitStore::OnFileOpen(const std::string &filePath, const std::st
     logger()->trace("TranslationUnitStore::OnFileOpen - {}", filePath);
     // Stored even if the file isn't on disk, formatting works on the content alone
     m_fileContents[filePath] = content;
+    Parse(filePath, content);
+}
 
+void TranslationUnitStore::Parse(const std::string &filePath, const std::string &content)
+{
     if (!fs::exists(filePath))
     {
         logger()->error("File does not exist: {}", filePath);
@@ -279,30 +289,38 @@ void TranslationUnitStore::OnFileClose(const std::string &filePath)
     }
 }
 
-void TranslationUnitStore::SetTranslationOptions(const std::vector<std::string> &options)
+std::vector<std::string> TranslationUnitStore::AddHeaderOptions(std::vector<std::string> options) const
 {
-    m_args.clear();
-
-    for (const auto &arg : options)
-    {
-        m_args.push_back(arg);
-    }
-
     if (m_headersDir)
     {
         // libclang expects UTF-8
-        m_args.push_back("-I" + m_headersDir.value().u8string());
+        options.push_back("-I" + m_headersDir.value().u8string());
         for (const auto &filename : m_headers)
         {
-            m_args.push_back("-include");
-            m_args.push_back(filename);
+            options.push_back("-include");
+            options.push_back(filename);
         }
     }
+    return options;
+}
+
+void TranslationUnitStore::SetTranslationOptions(const std::vector<std::string> &options)
+{
+    auto args = AddHeaderOptions(options);
+    if (args == m_args)
+    {
+        return;
+    }
+    m_args = std::move(args);
 
     logger()->debug("TranslationUnitStore::SetTranslationOptions - {}", utils::FormatVector(m_args));
 
     // We need to re-parse sources with new options
     DestroyTranslationUnits();
+    for (const auto &[filePath, content] : m_fileContents)
+    {
+        Parse(filePath, content);
+    }
 }
 
 CXTranslationUnit TranslationUnitStore::GetTranslationUnit(const std::string &filePath) const
