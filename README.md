@@ -2,6 +2,11 @@
 
 ![Build status](https://github.com/galarius/opencl-language-server/actions/workflows/build.yml/badge.svg)
 
+A language server for OpenCL C/C++ that works with any LSP
+client, such as VS Code and Neovim. It reports the OpenCL compiler's own
+diagnostics, offers code completion and go to definition, declaration and type definition, and formats code with `.clang-format` styles. These
+features are also available from the command line.
+
 ## Supported Capabilities:
 
 - [x] [`textDocument/publishDiagnostics`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_publishDiagnostics)
