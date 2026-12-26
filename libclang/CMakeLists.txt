@@ -78,15 +78,32 @@ if(NOT DEFINED LIBCLANG_CACHE_DIR)
   set(LIBCLANG_CACHE_DIR "${CMAKE_SOURCE_DIR}/.libclang-cache")
 endif()
 
-FetchContent_Declare(libclang
-    SOURCE_DIR "${LIBCLANG_CACHE_DIR}/prebuild"
-    DOWNLOAD_DIR "${LIBCLANG_CACHE_DIR}/download"
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    TLS_VERIFY TRUE
-    URL ${libclang_url}
-    URL_HASH SHA256=${libclang_hash}
-)
-FetchContent_MakeAvailable(libclang)
+# The unpacked copy records the archive that it came from, to be reused by other builds
+set(libclang_stamp "${LIBCLANG_CACHE_DIR}/prebuild/.archive-hash")
+set(libclang_unpacked_hash "")
+if(EXISTS "${libclang_stamp}")
+  file(READ "${libclang_stamp}" libclang_unpacked_hash)
+endif()
+
+if(libclang_unpacked_hash STREQUAL libclang_hash)
+  message(STATUS "Reusing libclang in ${LIBCLANG_CACHE_DIR}/prebuild")
+else()
+  # FetchContent of this build folder may think that it's done, while another one has replaced the copy
+  file(REMOVE_RECURSE "${FETCHCONTENT_BASE_DIR}/libclang-subbuild")
+  file(REMOVE "${libclang_stamp}")
+  FetchContent_Declare(libclang
+      SOURCE_DIR "${LIBCLANG_CACHE_DIR}/prebuild"
+      DOWNLOAD_DIR "${LIBCLANG_CACHE_DIR}/download"
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+      TLS_VERIFY TRUE
+      URL ${libclang_url}
+      URL_HASH SHA256=${libclang_hash}
+  )
+  FetchContent_MakeAvailable(libclang)
+  if(EXISTS "${LIBCLANG_CACHE_DIR}/prebuild/lib/cmake/llvm/LLVMConfig.cmake")
+    file(WRITE "${libclang_stamp}" "${libclang_hash}")
+  endif()
+endif()
 set(LLVM_ROOT_DIR "${LIBCLANG_CACHE_DIR}/prebuild")
 set(LLVM_ROOT_DIR "${LLVM_ROOT_DIR}" PARENT_SCOPE)
 
