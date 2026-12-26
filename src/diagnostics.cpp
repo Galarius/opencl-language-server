@@ -11,8 +11,6 @@
 #include "log.hpp"
 #include "utils.hpp"
 
-#include "embedded_headers.h"
-
 #include <algorithm>
 #include <filesystem>
 #include <iomanip>
@@ -20,7 +18,6 @@
 #include <optional>
 #include <stdexcept> // std::runtime_error, std::invalid_argument
 #include <sstream>
-#include <unordered_map>
 
 using namespace nlohmann;
 
@@ -122,243 +119,6 @@ void ConvertColumn(nlohmann::json& position, const std::string& content, const s
         position["character"] = utils::GetUTF16Length(text.substr(0, text.find_first_of("\r\n")));
     }
 }
-
-// - DiagnosticsParser
-
-class DiagnosticsParser final : public IDiagnosticsParser
-{
-    std::regex m_regex {"^(.*):(\\d+):(\\d+): ((fatal )?error|warning|note): (.*)$"};
-    std::regex m_includeRegex {"^In file included from (.*):(\\d+):\\s*$"};
-
-public:
-    DiagnosticSeverity ParseSeverity(const std::string& severity)
-    {
-        if (severity == "warning")
-        {
-            return DiagnosticSeverity::warning;
-        }
-        else if (utils::EndsWith(severity, "error"))
-        {
-            return DiagnosticSeverity::error;
-        }
-        else if(severity == "note")
-        {
-            return DiagnosticSeverity::information;
-        }
-        
-        return DiagnosticSeverity::hint;
-    }
-
-    // example input: <program source>:13:5: warning: no previous prototype for function 'getChannel'
-    std::tuple<std::string, long, long, DiagnosticSeverity, std::string> ParseMatch(const std::smatch& matches)
-    {
-        std::string source = matches[1];
-        const long line = std::stol(matches[2]) - 1; // LSP assumes 0-indexed lines
-        const long col = std::stol(matches[3]) - 1;  // LSP assumes 0-indexed columns
-        const DiagnosticSeverity severity = ParseSeverity(matches[4]);
-        // matches[5] - 'fatal '
-        std::string message = matches[6];
-        return std::make_tuple(std::move(source), line, col, severity, std::move(message));
-    }
-
-    // The name of what a line is about if it can't be shown: an OpenCL header, or one of the
-    // compiler's own buffers. Empty for other files.
-    std::string FindHiddenOrigin(const std::smatch& matches)
-    {
-        const std::string file = matches[1];
-        if (file == "<built-in>" || file == "<command line>" || file == "<scratch space>")
-        {
-            return file;
-        }
-        // Drivers don't use the saved copies of the headers, so match the file name only
-        const auto name = std::filesystem::u8path(file).filename().u8string();
-        return resources::get_headers().count(name) > 0 ? name : std::string();
-    }
-
-    // For what's reported there, whose lines aren't the kernel's
-    void MoveToFirstLine(nlohmann::json& diagnostic, const std::string& origin)
-    {
-        diagnostic["range"] = CreateRange(0, 0);
-        diagnostic["message"] = origin + ": " + diagnostic["message"].get<std::string>();
-    }
-
-    // A note that can't be shown, placed where the problem that it explains is
-    nlohmann::json CreateHiddenNote(
-        const std::smatch& matches, const std::string& origin, const nlohmann::json& problem, const Source& source)
-    {
-        auto range = problem.at("range");
-        const auto lines = GetLineOffsets(source.text);
-        ConvertColumn(range["start"], source.text, lines);
-        ConvertColumn(range["end"], source.text, lines);
-        const auto path = std::filesystem::absolute(std::filesystem::u8path(source.filePath)).lexically_normal();
-        return {
-            {"location", {{"uri", utils::FilePathToUri(path.u8string())}, {"range", range}}},
-            {"message", origin + ": " + matches[6].str()}};
-    }
-
-    nlohmann::json CreateDiagnostic(const std::smatch& matches, const std::string& name)
-    {
-        auto [source, line, col, severity, message] = ParseMatch(matches);
-        return {
-            {"source", name.empty() ? source : name},
-            {"range", CreateRange(line, col)},
-            {"severity", severity},
-            {"message", message}};
-    }
-
-    nlohmann::json CreateRange(long line, long col)
-    {
-        const nlohmann::json position = {{"line", line}, {"character", col}};
-        return {{"start", position}, {"end", position}};
-    }
-
-    // A header is a file on disk other than the source
-    bool IsHeader(const std::string& file, const Source& source)
-    {
-        std::error_code error;
-        return file != source.filePath && std::filesystem::is_regular_file(std::filesystem::u8path(file), error);
-    }
-
-    nlohmann::json CreateRelatedInformation(const std::smatch& matches)
-    {
-        auto [file, line, col, severity, message] = ParseMatch(matches);
-        const auto path = std::filesystem::absolute(std::filesystem::u8path(file)).lexically_normal();
-        const auto text = utils::ReadLine(path, line);
-        const auto character = utils::GetUTF16Length(std::string_view(text).substr(0, col));
-        const auto range = CreateRange(line, static_cast<long>(character));
-        return {{"location", {{"uri", utils::FilePathToUri(path.u8string())}, {"range", range}}}, {"message", message}};
-    }
-
-    // The name of a header, with the line of the match unless related information links to it
-    std::string GetHeaderLabel(const std::smatch& matches, bool hasRelatedInformationSupport)
-    {
-        const auto name = std::filesystem::u8path(matches[1].str()).filename().u8string();
-        return hasRelatedInformationSupport ? name : name + ":" + matches[2].str();
-    }
-
-    // Puts a header's error or warning on the line of the source that includes the header
-    nlohmann::json CreateHeaderDiagnostic(
-        const std::smatch& matches, const std::string& name, long includeLine,
-        bool hasRelatedInformationSupport)
-    {
-        auto diagnostic = CreateDiagnostic(matches, name);
-        diagnostic["range"] = CreateRange(includeLine, 0);
-        diagnostic["message"] = GetHeaderLabel(matches, hasRelatedInformationSupport) + ": " +
-            diagnostic["message"].get<std::string>();
-        if (hasRelatedInformationSupport)
-        {
-            diagnostic["relatedInformation"] =
-                nlohmann::json::array({CreateRelatedInformation(matches)});
-        }
-        return diagnostic;
-    }
-
-    // A note as a diagnostic of its own, placed where the problem that it explains is
-    nlohmann::json CreateSeparateNote(
-        const std::smatch& matches, const std::string& name, const std::string& label,
-        const nlohmann::json& problem)
-    {
-        auto note = CreateDiagnostic(matches, name);
-        note["range"] = problem.at("range");
-        note["message"] = label + ": " + note["message"].get<std::string>();
-        return note;
-    }
-
-    nlohmann::json ParseDiagnostics(
-        const std::string& buildLog, const Source& source, uint64_t problemsLimit, bool hasRelatedInformationSupport)
-    {
-        const auto name = std::filesystem::u8path(source.filePath).filename().u8string();
-        nlohmann::json diagnostics = nlohmann::json::array();
-        std::istringstream stream(buildLog);
-        std::string errLine;
-        uint64_t count = 0;
-        std::smatch matches;
-        // The source's line in the include stack being read, and the ones known for headers
-        std::optional<long> stackLine;
-        bool inStack = false;
-        std::unordered_map<std::string, long> includeLines;
-        // The last error or warning, which the notes that follow it explain
-        std::optional<size_t> problem;
-        while (std::getline(stream, errLine))
-        {
-            if (std::regex_search(errLine, matches, m_includeRegex))
-            {
-                // the stack starts from the source
-                if (!inStack)
-                {
-                    inStack = true;
-                    // lines of what -include pulls in aren't lines of the source
-                    if (matches[1] != "<built-in>")
-                    {
-                        stackLine = std::stol(matches[2]) - 1;
-                    }
-                }
-                continue;
-            }
-            if (!std::regex_search(errLine, matches, m_regex) || matches.size() != 7)
-            {
-                continue;
-            }
-
-            const std::string file = matches[1];
-            inStack = false;
-            if (stackLine)
-            {
-                includeLines[file] = *stackLine;
-                stackLine.reset();
-            }
-            try {
-                const auto origin = FindHiddenOrigin(matches);
-                const bool isNote = ParseSeverity(matches[4]) == DiagnosticSeverity::information;
-                const bool header = (origin.empty() || !isNote) && IsHeader(file, source);
-                // a note of a problem, which can't be shown on a line of its own
-                const bool isAttached = isNote && problem && (!origin.empty() || header);
-                if (isAttached && hasRelatedInformationSupport)
-                {
-                    auto& explained = diagnostics[*problem];
-                    explained["relatedInformation"].push_back(
-                        origin.empty() ? CreateRelatedInformation(matches)
-                                       : CreateHiddenNote(matches, origin, explained, source));
-                    continue;
-                }
-
-                if (count >= problemsLimit)
-                {
-                    logger()->warn("Maximum number of problems reached, other problems will be skipped");
-                    // notes of the last problem may still follow
-                    if (isNote)
-                    {
-                        continue;
-                    }
-                    break;
-                }
-                ++count;
-                if (isAttached)
-                {
-                    const auto label = origin.empty() ? GetHeaderLabel(matches, false) : origin;
-                    diagnostics.emplace_back(CreateSeparateNote(matches, name, label, diagnostics[*problem]));
-                    continue;
-                }
-                auto diagnostic = header
-                    ? CreateHeaderDiagnostic(matches, name, includeLines[file], hasRelatedInformationSupport)
-                    : CreateDiagnostic(matches, name);
-                // a header that is on disk has its line linked already
-                if (!header && !origin.empty())
-                {
-                    MoveToFirstLine(diagnostic, origin);
-                }
-                diagnostics.emplace_back(std::move(diagnostic));
-                if (!isNote)
-                {
-                    problem = diagnostics.size() - 1;
-                }
-            } catch (std::exception& e) {
-                logger()->error("Failed to create diagnostic message for '{}': {}", name, e.what());
-            }
-        }
-        return diagnostics;
-    }
-};
 
 // - Diagnostics
 
@@ -617,11 +377,6 @@ std::string Diagnostics::BuildSource(const Source& source) const
 }
 
 // -
-
-std::shared_ptr<IDiagnosticsParser> CreateDiagnosticsParser()
-{
-    return std::make_shared<DiagnosticsParser>();
-}
 
 std::shared_ptr<IDiagnostics> CreateDiagnostics(std::shared_ptr<ICLInfo> clInfo)
 {

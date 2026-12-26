@@ -93,6 +93,7 @@ set(headers
 set(sources
     clinfo.cpp
     diagnostics.cpp
+    diagnostics_parser.cpp
     translation.cpp
     completion.cpp
     declaration.cpp

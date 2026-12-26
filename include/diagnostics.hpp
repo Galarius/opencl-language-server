@@ -15,6 +15,7 @@
 #include <regex>
 #include <tuple>
 #include <optional>
+#include <vector>
 
 namespace ocls {
 
@@ -66,6 +67,10 @@ struct IDiagnostics
     virtual std::string GetBuildLog(const Source& source) = 0;
     virtual nlohmann::json GetDiagnostics(const Source& source) = 0;
 };
+
+// The column of a position from the bytes that the compiler counts to the UTF-16 code units that
+// LSP counts. \c lines are the offsets of the lines of \c content.
+void ConvertColumn(nlohmann::json& position, const std::string& content, const std::vector<size_t>& lines);
 
 // \c -cl-std in the build options, empty if not set
 std::string FindCLStandard(const std::string& buildOptions);
