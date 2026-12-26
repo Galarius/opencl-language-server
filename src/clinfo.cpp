@@ -25,6 +25,18 @@ auto logger()
     return spdlog::get(ocls::LogName::clinfo);
 }
 
+// Apple's headers stop at OpenCL 1.2
+#ifdef CL_VERSION_3_0
+using NameVersion = cl_name_version;
+#else
+struct NameVersion
+{
+    cl_uint version;
+    char name[64];
+};
+#define CL_DEVICE_OPENCL_C_ALL_VERSIONS 0x1066
+#endif
+
 const std::unordered_map<cl_bool, std::string> booleanChoices {
     {CL_TRUE, "CL_TRUE"},
     {CL_FALSE, "CL_FALSE"},
@@ -480,46 +492,30 @@ size_t GetDevicePowerIndex(const cl::Device& device)
     return 0;
 }
 
+// Empty for devices older than OpenCL 3.0, which don't know these queries
+std::vector<NameVersion> GetNameVersions(const cl::Device& device, cl_device_info info)
+{
+    size_t size = 0;
+    if (clGetDeviceInfo(device(), info, 0, nullptr, &size) != CL_SUCCESS || size == 0)
+    {
+        return {};
+    }
+    std::vector<NameVersion> values(size / sizeof(NameVersion));
+    if (clGetDeviceInfo(device(), info, values.size() * sizeof(NameVersion), values.data(), nullptr) != CL_SUCCESS)
+    {
+        return {};
+    }
+    return values;
+}
+
 std::string GetCLStandard(const cl::Device& device)
 {
-    // Check if the device compiler supports C++ for OpenCL (CLC++)
-    std::string extensions = device.getInfo<CL_DEVICE_EXTENSIONS>();
-    // Check if OpenCL C++ is supported at all
-    if (extensions.find("cl_khr_extended_versioning") != std::string::npos)
+    std::vector<uint32_t> allVersions;
+    for (const auto& item : GetNameVersions(device, CL_DEVICE_OPENCL_C_ALL_VERSIONS))
     {
-        // Use the hardware platform generation to separate C++ versions
-        std::string hardware_ver = device.getInfo<CL_DEVICE_VERSION>(); // e.g. "OpenCL 3.0", "OpenCL 2.0"
-        if (hardware_ver.find("3.0") != std::string::npos)
-        {
-            return "CLC++2021"; // OpenCL 3.0 devices default to clc++2021
-        }
-        else
-        {
-            return "CLC++"; // Legacy OpenCL 2.x devices default to original clc++
-        }
+        allVersions.push_back(item.version);
     }
-
-
-    // Fall back to the standard OpenCL C Language Compiler Version
-    // This string follows the format: "OpenCL C <major>.<minor> <vendor_info>"
-    std::string c_version = device.getInfo<CL_DEVICE_OPENCL_C_VERSION>();
-
-    std::regex re(R"(OpenCL\s+C\s+(\d+\.\d+))");
-    std::smatch match;
-    if (std::regex_search(c_version, match, re))
-    {
-        std::string parsed_ver = match[1];
-        // Clang returns NULL if passed "-cl-std=CL2.1" or "CL2.2"
-        // Filter out "2.1" and "2.2" just in case (CL_DEVICE_OPENCL_C_VERSION should not return these versions)
-        if (parsed_ver == "2.1" || parsed_ver == "2.2")
-        {
-            return "CL2.0";
-        }
-        // Return structured Clang flags (e.g., "CL1.2", "CL3.0")
-        return "CL" + parsed_ver;
-    }
-
-    return "CL";
+    return ocls::SelectCLStandard(device.getInfo<CL_DEVICE_OPENCL_C_VERSION>(), allVersions);
 }
 
 std::string GetDeviceDescription(const cl::Device& device)
@@ -670,6 +666,41 @@ public:
 } // namespace
 
 namespace ocls {
+
+std::string SelectCLStandard(const std::string &openclCVersion, const std::vector<uint32_t> &allVersions)
+{
+    // As cl_version values, without the patch version
+    const auto makeVersion = [](uint32_t major, uint32_t minor) { return (major << 22) | (minor << 12); };
+
+    uint32_t version = 0;
+    std::smatch match;
+    if (std::regex_search(openclCVersion, match, std::regex(R"(OpenCL\s+C\s+(\d+)\.(\d+))")))
+    {
+        version = makeVersion(std::stoi(match[1]), std::stoi(match[2]));
+    }
+
+    // CL_DEVICE_OPENCL_C_VERSION may stay at 1.2 on a 3.x device, the list has them all
+    for (const auto value : allVersions)
+    {
+        version = std::max(version, value);
+    }
+
+    if (version == 0)
+    {
+        return "CL";
+    }
+    // TODO: pass CL3.1 once the bundled libclang accepts it, 20.1 does not
+    if (version >= makeVersion(3, 0))
+    {
+        return "CL3.0";
+    }
+    // There is no CL2.1 or CL2.2 in clang
+    if (version >= makeVersion(2, 0))
+    {
+        return "CL2.0";
+    }
+    return "CL" + std::to_string(version >> 22) + "." + std::to_string((version >> 12) & 0x3ff);
+}
 
 std::shared_ptr<ICLInfo> CreateCLInfo()
 {

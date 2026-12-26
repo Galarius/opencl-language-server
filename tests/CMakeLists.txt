@@ -1,5 +1,6 @@
 set(TESTS_PROJECT_NAME ${PROJECT_NAME}-tests)
 set(sources
+    clinfo.cpp
     diagnostics.cpp
     jsonrpc.cpp
     log.cpp
@@ -17,6 +18,7 @@ set(sources
 )
 list(TRANSFORM sources PREPEND "${PROJECT_SOURCE_DIR}/src/")
 set(test_sources
+    clinfo-tests.cpp
     jsonrpc-tests.cpp
     diagnostics-parser-tests.cpp
     diagnostics-tests.cpp

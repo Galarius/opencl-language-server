@@ -67,7 +67,7 @@ private:
     uint32_t m_identifier;
     std::string m_description;
     size_t m_powerIndex;
-    /// CL, CL1.0, CL1.1, CL1.2, CL2.0, CL3.0, CLC++, CLC++2021
+    /// CL, CL1.0, CL1.1, CL1.2, CL2.0, CL3.0
     std::string m_cl_standard;
 };
 
