@@ -32,6 +32,7 @@ set(ENABLE_TESTING_DEFAULT OFF)
 option(ENABLE_TESTING "Include unittest related targtes" 
     ${ENABLE_TESTING_DEFAULT}
 )
+option(ENABLE_FLAT_NAMESPACE "macOS: look up functions by name, so that they can be injected, not for releases" OFF)
 
 if(MSVC)
     add_compile_options(/WX /W4 /EHsc)
@@ -45,6 +46,7 @@ endif()
 
 message(STATUS "Build Configuration")
 message(STATUS "Enable testing:" ${ENABLE_TESTING})
+message(STATUS "Enable flat namespace:" ${ENABLE_FLAT_NAMESPACE})
 message(STATUS "CMake Generator:" ${CMAKE_GENERATOR})
 message(STATUS "C++ Flags:" ${CMAKE_CXX_FLAGS})
 message(STATUS "List of compile features:" ${CMAKE_CXX_COMPILE_FEATURES})
@@ -157,6 +159,11 @@ if(APPLE)
   target_link_options(${PROJECT_NAME} PRIVATE "LINKER:-exported_symbol,__mh_execute_header")
 elseif(UNIX)
   target_link_options(${PROJECT_NAME} PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
+
+# macOS binds calls to the library they were linked with, such as OpenCL ones to the system's framework
+if(ENABLE_FLAT_NAMESPACE AND APPLE)
+  target_link_options(${PROJECT_NAME} PRIVATE "LINKER:-flat_namespace")
 endif()
 
 # Release builds are stripped, what's needed to symbolicate their crash reports is saved next to them

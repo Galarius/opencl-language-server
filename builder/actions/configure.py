@@ -43,6 +43,11 @@ class ConfigureAction(Action):
             help="configure test target",
         )
         subparser.add_argument(
+            "--with-flat-namespace",
+            action="store_true",
+            help="macOS: let injected libraries replace functions, not for releases",
+        )
+        subparser.add_argument(
             "-v",
             "--verbose",
             action="store_true",

@@ -49,6 +49,50 @@ conan.exe profile detect
 
 *Run `./build.py [cmd] --help` to learn more about configurable arguments.*
 
+## OpenCL simulator
+
+[Oclgrind](https://github.com/jrprice/Oclgrind) is an OpenCL device simulator. It gives an OpenCL 3.0 device to try the server with. The steps below are tested on macOS.
+
+### Build Oclgrind
+
+It can use the libclang of the server, which is in `.libclang-cache/prebuild` once the server has been configured. Run in the folder of Oclgrind's clone, with `SERVER` set to the server's folder:
+
+```shell
+git clone https://github.com/jrprice/Oclgrind.git && cd Oclgrind
+SERVER=<path to opencl-language-server>
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=$(pwd)/build/install \
+  -DLLVM_DIR=$SERVER/.libclang-cache/prebuild/lib/cmake/llvm \
+  -DClang_DIR=$SERVER/.libclang-cache/prebuild/lib/cmake/clang
+cmake --build build --parallel
+cmake --install build
+```
+
+### Build the server
+
+On macOS the server has to be linked with `-flat_namespace`, otherwise its OpenCL calls go to Apple's framework. `--with-flat-namespace` adds it. Use a build folder of its own, such a server isn't meant for releases.
+
+```shell
+./build.py configure --with-flat-namespace -b .build-oclgrind
+./build.py build -b .build-oclgrind
+```
+
+With CMake alone, the option is `-DENABLE_FLAT_NAMESPACE=ON`.
+
+### Run
+
+Start the server through the `oclgrind` command:
+
+```shell
+OCLGRIND=<path to Oclgrind>/build/install/bin/oclgrind
+
+# DEVICE_ID of the simulator is what the other commands take
+$OCLGRIND .build-oclgrind/opencl-language-server clinfo
+$OCLGRIND .build-oclgrind/opencl-language-server diagnostics -j -k kernel.cl -d <DEVICE_ID>
+```
+
+Oclgrind ignores `#line`, so the lines of its diagnostics are one too high.
+
 ## Crash reports
 
 Release builds are stripped. Their debug symbols are attached to each GitHub release:
