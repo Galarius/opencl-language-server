@@ -11,6 +11,8 @@
 #include "log.hpp"
 #include "utils.hpp"
 
+#include "embedded_headers.h"
+
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -31,6 +33,18 @@ constexpr char clstdBuildOption[] = "-cl-std";
 } // namespace
 
 namespace ocls {
+
+// From the bytes that the compiler counts to the UTF-16 code units that LSP counts
+void ConvertColumn(nlohmann::json& position, const std::string& content, const std::vector<size_t>& lines)
+{
+    const auto line = position["line"].get<size_t>();
+    if (line < lines.size())
+    {
+        const auto bytes = position["character"].get<size_t>();
+        const auto text = std::string_view(content).substr(lines[line], bytes);
+        position["character"] = utils::GetUTF16Length(text.substr(0, text.find_first_of("\r\n")));
+    }
+}
 
 // - DiagnosticsParser
 
@@ -69,6 +83,42 @@ public:
         return std::make_tuple(std::move(source), line, col, severity, std::move(message));
     }
 
+    // The name of what a line is about if it can't be shown: an OpenCL header, or one of the
+    // compiler's own buffers. Empty for other files.
+    std::string FindHiddenOrigin(const std::smatch& matches)
+    {
+        const std::string file = matches[1];
+        if (file == "<built-in>" || file == "<command line>" || file == "<scratch space>")
+        {
+            return file;
+        }
+        // Drivers don't use the saved copies of the headers, so match the file name only
+        const auto name = std::filesystem::u8path(file).filename().u8string();
+        return resources::get_headers().count(name) > 0 ? name : std::string();
+    }
+
+    // For what's reported there, whose lines aren't the kernel's
+    void MoveToFirstLine(nlohmann::json& diagnostic, const std::string& origin)
+    {
+        const nlohmann::json position = {{"line", 0}, {"character", 0}};
+        diagnostic["range"] = {{"start", position}, {"end", position}};
+        diagnostic["message"] = origin + ": " + diagnostic["message"].get<std::string>();
+    }
+
+    // A note that can't be shown, placed where the problem that it explains is
+    nlohmann::json CreateHiddenNote(
+        const std::smatch& matches, const std::string& origin, const nlohmann::json& problem, const Source& source)
+    {
+        auto range = problem.at("range");
+        const auto lines = GetLineOffsets(source.text);
+        ConvertColumn(range["start"], source.text, lines);
+        ConvertColumn(range["end"], source.text, lines);
+        const auto path = std::filesystem::absolute(std::filesystem::u8path(source.filePath)).lexically_normal();
+        return {
+            {"location", {{"uri", utils::FilePathToUri(path.u8string())}, {"range", range}}},
+            {"message", origin + ": " + matches[6].str()}};
+    }
+
     nlohmann::json CreateDiagnostic(const std::smatch& matches, const std::string& name)
     {
         auto [source, line, col, severity, message] = ParseMatch(matches);
@@ -79,28 +129,56 @@ public:
             {"message", message}};
     }
 
-    nlohmann::json ParseDiagnostics(const std::string& buildLog, const std::string& name, uint64_t problemsLimit)
+    nlohmann::json ParseDiagnostics(const std::string& buildLog, const Source& source, uint64_t problemsLimit)
     {
+        const auto name = std::filesystem::u8path(source.filePath).filename().u8string();
         nlohmann::json diagnostics = nlohmann::json::array();
         std::istringstream stream(buildLog);
         std::string errLine;
         uint64_t count = 0;
         std::smatch matches;
+        // The last error or warning, which the notes that follow it explain
+        std::optional<size_t> problem;
         while (std::getline(stream, errLine))
         {
-            if (std::regex_search(errLine, matches, m_regex) && matches.size() == 7)
+            if (!std::regex_search(errLine, matches, m_regex) || matches.size() != 7)
             {
-                if (count++ >= problemsLimit)
+                continue;
+            }
+
+            try {
+                const auto origin = FindHiddenOrigin(matches);
+                const bool isNote = ParseSeverity(matches[4]) == DiagnosticSeverity::information;
+                if (!origin.empty() && isNote && problem)
+                {
+                    auto& explained = diagnostics[*problem];
+                    explained["relatedInformation"].push_back(CreateHiddenNote(matches, origin, explained, source));
+                    continue;
+                }
+
+                if (count >= problemsLimit)
                 {
                     logger()->warn("Maximum number of problems reached, other problems will be skipped");
+                    // notes of the last problem may still follow
+                    if (isNote)
+                    {
+                        continue;
+                    }
                     break;
                 }
-                try {
-                    diagnostics.emplace_back(CreateDiagnostic(matches, name));
-                } catch (std::exception& e) {
-                    logger()->error("Failed to create diagnostic message for '{}': {}", name, e.what());
+                ++count;
+                auto diagnostic = CreateDiagnostic(matches, name);
+                if (!origin.empty())
+                {
+                    MoveToFirstLine(diagnostic, origin);
                 }
-                
+                diagnostics.emplace_back(std::move(diagnostic));
+                if (!isNote)
+                {
+                    problem = diagnostics.size() - 1;
+                }
+            } catch (std::exception& e) {
+                logger()->error("Failed to create diagnostic message for '{}': {}", name, e.what());
             }
         }
         return diagnostics;
@@ -124,14 +202,7 @@ void ConvertColumns(nlohmann::json& diagnostics, const std::string& content)
     {
         for (const char* end : {"start", "end"})
         {
-            auto& position = diagnostic["range"][end];
-            const auto line = position["line"].get<size_t>();
-            if (line < lines.size())
-            {
-                const auto bytes = position["character"].get<size_t>();
-                const auto text = std::string_view(content).substr(lines[line], bytes);
-                position["character"] = utils::GetUTF16Length(text.substr(0, text.find_first_of("\r\n")));
-            }
+            ConvertColumn(diagnostic["range"][end], content, lines);
         }
     }
 }
@@ -251,14 +322,9 @@ std::string Diagnostics::GetBuildLog(const Source& source)
 
 nlohmann::json Diagnostics::GetDiagnostics(const Source& source)
 {
-    std::string srcName;
-    if (!source.filePath.empty())
-    {
-        srcName = std::filesystem::path(source.filePath).filename().string();
-    }
     std::string buildLog = GetBuildLog(source);
     logger()->trace("BuildLog:\n{}", buildLog);
-    auto diagnostics = m_parser->ParseDiagnostics(buildLog, srcName, m_maxNumberOfProblems);
+    auto diagnostics = m_parser->ParseDiagnostics(buildLog, source, m_maxNumberOfProblems);
     ConvertColumns(diagnostics, source.text);
     return diagnostics;
 }

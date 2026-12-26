@@ -6,6 +6,9 @@
 //
 
 #include "diagnostics.hpp"
+#include "utils.hpp"
+
+#include <filesystem>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -72,7 +75,7 @@ TEST(ParseDiagnosticsTest, NoDiagnosticMessages)
 {
     std::string log = "This is a regular log with no diagnostic message.";
     auto parser = CreateDiagnosticsParser();
-    auto result = parser->ParseDiagnostics(log, "TestName", 10);
+    auto result = parser->ParseDiagnostics(log, {"TestName", ""}, 10);
     EXPECT_EQ(result.size(), 0);
 }
 
@@ -97,7 +100,7 @@ TEST(ParseDiagnosticsTest, SingleDiagnosticMessage)
         }
     ])"_json;
     auto parser = CreateDiagnosticsParser();
-    auto result = parser->ParseDiagnostics(log, "TestName", 10);
+    auto result = parser->ParseDiagnostics(log, {"TestName", ""}, 10);
     EXPECT_EQ(result, expectedResult);
 }
 
@@ -138,7 +141,7 @@ TEST(ParseDiagnosticsTest, MultipleDiagnosticMessages)
         }
     ])"_json;
     auto parser = CreateDiagnosticsParser();
-    auto result = parser->ParseDiagnostics(log, "TestName", 10);
+    auto result = parser->ParseDiagnostics(log, {"TestName", ""}, 10);
     EXPECT_EQ(result, expectedResult);
 }
 
@@ -180,7 +183,7 @@ TEST(ParseDiagnosticsTest, ExceedProblemsLimit)
         }
     ])"_json;
     auto parser = CreateDiagnosticsParser();
-    auto result = parser->ParseDiagnostics(log, "TestName", 2);
+    auto result = parser->ParseDiagnostics(log, {"TestName", ""}, 2);
     EXPECT_EQ(result, expectedResult);
 }
 
@@ -188,6 +191,47 @@ TEST(ParseDiagnosticsTest, MalformedDiagnosticMessage)
 {
     std::string log = "<sample source>:5:14: reference missing for citation";
     auto parser = CreateDiagnosticsParser();
-    auto result = parser->ParseDiagnostics(log, "TestName", 10);
+    auto result = parser->ParseDiagnostics(log, {"TestName", ""}, 10);
     EXPECT_EQ(result.size(), 0);
+}
+
+TEST(ParseDiagnosticsTest, AttachesNotesThatCannotBeShownToTheirProblem)
+{
+    const std::string log = "input.cl:3:8: error: use of undeclared identifier 'x1y'\n"
+                            "input.cl:1:19: note: expanded from macro 'CAT'\n"
+                            "<scratch space>:4:1: note: expanded from here\n"
+                            "<built-in>:403:13: note: expanded from macro 'fma'\n"
+                            "/remapped/opencl-c.h:14013:13: note: 'atomic_or' declared here\n"
+                            "C:\\cache/opencl-c-base.h:5:1: note: declared here\n"
+                            "include/user.h:1:6: note: 'helper' declared here\n";
+    const Source source {"TestName", "\n\n/*\u00e4*/ x\n"};
+
+    // the attached notes don't count toward the limit
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(log, source, 3);
+
+    ASSERT_EQ(result.size(), 3);
+    EXPECT_EQ(result[1]["message"], "expanded from macro 'CAT'");
+    EXPECT_EQ(result[2]["message"], "'helper' declared here");
+    const auto& notes = result[0]["relatedInformation"];
+    ASSERT_EQ(notes.size(), 4);
+    EXPECT_EQ(notes[0]["message"], "<scratch space>: expanded from here");
+    EXPECT_EQ(notes[1]["message"], "<built-in>: expanded from macro 'fma'");
+    EXPECT_EQ(notes[2]["message"], "opencl-c.h: 'atomic_or' declared here");
+    EXPECT_EQ(notes[3]["message"], "opencl-c-base.h: declared here");
+    const auto path = std::filesystem::absolute("TestName").string();
+    EXPECT_EQ(notes[0]["location"]["uri"], utils::FilePathToUri(path));
+    // where the error is, in UTF-16 code units
+    EXPECT_EQ(notes[0]["location"]["range"]["start"], (nlohmann::json {{"line", 2}, {"character", 6}}));
+}
+
+TEST(ParseDiagnosticsTest, PutsAnErrorOfAnOpenCLHeaderOnTheFirstLine)
+{
+    const std::string log = "/remapped/opencl-c.h:7957:21: error: expected identifier or '('\n";
+
+    auto result = CreateDiagnosticsParser()->ParseDiagnostics(log, {"TestName", ""}, 10);
+
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0]["range"]["start"], (nlohmann::json {{"line", 0}, {"character", 0}}));
+    EXPECT_EQ(result[0]["message"], "opencl-c.h: expected identifier or '('");
+    EXPECT_EQ(result[0]["severity"], 1);
 }
