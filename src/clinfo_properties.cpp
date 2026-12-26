@@ -73,7 +73,7 @@ const Property deviceProperties[] {
     PROPERTY(CL_DEVICE_IMAGE3D_MAX_HEIGHT, Size),
     PROPERTY(CL_DEVICE_IMAGE3D_MAX_WIDTH, Size),
     PROPERTY(CL_DEVICE_LOCAL_MEM_SIZE, UnsignedLong),
-    PROPERTY(CL_DEVICE_LOCAL_MEM_TYPE, UnsignedInt),
+    PROPERTY(CL_DEVICE_LOCAL_MEM_TYPE, DeviceLocalMemType),
     PROPERTY(CL_DEVICE_MAX_CLOCK_FREQUENCY, UnsignedInt),
     PROPERTY(CL_DEVICE_MAX_COMPUTE_UNITS, UnsignedInt),
     PROPERTY(CL_DEVICE_MAX_CONSTANT_ARGS, UnsignedInt),
@@ -98,9 +98,9 @@ const Property deviceProperties[] {
     PROPERTY(CL_DEVICE_NATIVE_VECTOR_WIDTH_HALF, UnsignedInt),
     PROPERTY(CL_DEVICE_OPENCL_C_VERSION, String),
     PROPERTY(CL_DEVICE_PARTITION_MAX_SUB_DEVICES, UnsignedInt),
-    PROPERTY(CL_DEVICE_PARTITION_PROPERTIES, DevicePartition),
+    PROPERTY(CL_DEVICE_PARTITION_PROPERTIES, DevicePartitionProperties),
     PROPERTY(CL_DEVICE_PARTITION_AFFINITY_DOMAIN, DeviceAffinityDomain),
-    PROPERTY(CL_DEVICE_PARTITION_TYPE, DevicePartition),
+    PROPERTY(CL_DEVICE_PARTITION_TYPE, DevicePartitionType),
     PROPERTY(CL_DEVICE_PREFERRED_INTEROP_USER_SYNC, Boolean),
     PROPERTY(CL_DEVICE_PREFERRED_VECTOR_WIDTH_CHAR, UnsignedInt),
     PROPERTY(CL_DEVICE_PREFERRED_VECTOR_WIDTH_SHORT, UnsignedInt),
@@ -113,7 +113,7 @@ const Property deviceProperties[] {
     PROPERTY(CL_DEVICE_PROFILE, String),
     PROPERTY(CL_DEVICE_PROFILING_TIMER_RESOLUTION, Size),
     PROPERTY(CL_DEVICE_REFERENCE_COUNT, UnsignedInt),
-    PROPERTY(CL_DEVICE_QUEUE_PROPERTIES, DeviceLocalMemType),
+    PROPERTY(CL_DEVICE_QUEUE_PROPERTIES, CommandQueueProperties),
     PROPERTY(CL_DEVICE_SINGLE_FP_CONFIG, DeviceFPConfig),
     PROPERTY(CL_DEVICE_TYPE, DeviceType),
     PROPERTY(CL_DEVICE_VENDOR, String),
@@ -126,6 +126,15 @@ const Choices commandQueuePropertiesChoices {
     CHOICE(CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE),
     CHOICE(CL_QUEUE_PROFILING_ENABLE),
 };
+const Choices deviceExecCapabilitiesChoices {
+    CHOICE(CL_EXEC_KERNEL),
+    CHOICE(CL_EXEC_NATIVE_KERNEL),
+};
+const Choices devicePartitionChoices {
+    CHOICE(CL_DEVICE_PARTITION_EQUALLY),
+    CHOICE(CL_DEVICE_PARTITION_BY_COUNTS),
+    CHOICE(CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN),
+};
 const Choices deviceFPConfigChoices {
     CHOICE(CL_FP_DENORM),
     CHOICE(CL_FP_INF_NAN),
@@ -133,6 +142,8 @@ const Choices deviceFPConfigChoices {
     CHOICE(CL_FP_ROUND_TO_ZERO),
     CHOICE(CL_FP_ROUND_TO_INF),
     CHOICE(CL_FP_FMA),
+    CHOICE(CL_FP_SOFT_FLOAT),
+    CHOICE(CL_FP_CORRECTLY_ROUNDED_DIVIDE_SQRT),
 };
 const Choices deviceMemCacheTypeChoices {
     CHOICE(CL_NONE),
@@ -140,6 +151,7 @@ const Choices deviceMemCacheTypeChoices {
     CHOICE(CL_READ_WRITE_CACHE),
 };
 const Choices deviceLocalMemTypeChoices {
+    CHOICE(CL_NONE),
     CHOICE(CL_LOCAL),
     CHOICE(CL_GLOBAL),
 };
@@ -148,6 +160,7 @@ const Choices deviceTypeChoices {
     CHOICE(CL_DEVICE_TYPE_GPU),
     CHOICE(CL_DEVICE_TYPE_ACCELERATOR),
     CHOICE(CL_DEVICE_TYPE_DEFAULT),
+    CHOICE(CL_DEVICE_TYPE_CUSTOM),
 };
 const Choices deviceAffinityDomainChoices {
     CHOICE(CL_DEVICE_AFFINITY_DOMAIN_NUMA),
@@ -160,7 +173,7 @@ const Choices deviceAffinityDomainChoices {
 
 json GetStringsArrayFromBitfield(cl_bitfield value, const Choices& choices)
 {
-    json values;
+    json values = json::array();
     for (const auto& [bitfield, label] : choices)
     {
         if (value & bitfield)
@@ -215,51 +228,53 @@ std::string ReadString(const std::vector<unsigned char>& bytes)
     return std::string(bytes.begin(), std::find(bytes.begin(), bytes.end(), '\0'));
 }
 
-json GetKernels(const std::string& strKernels)
+// The entries of a list, without the empty ones
+json GetList(const std::string& list, const char* separator)
 {
-    auto kernels = SplitString(strKernels, ";");
-    if (kernels.size() == 1 && kernels.front().empty())
+    json entries = json::array();
+    for (auto& entry : SplitString(list, separator))
     {
-        return {};
-    }
-    return json(kernels);
-}
-
-json GetPartitionProperties(const std::vector<cl_device_partition_property>& values)
-{
-    json partitionProperties;
-    for (size_t i = 0; i < values.size(); ++i)
-    {
-        const auto value = values[i];
-        switch (value)
+        if (!entry.empty())
         {
-            case CL_DEVICE_PARTITION_EQUALLY:
-            case CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN:
-                partitionProperties.emplace_back(
-                    value == CL_DEVICE_PARTITION_EQUALLY ? "CL_DEVICE_PARTITION_EQUALLY"
-                                                         : "CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN");
-                if (i + 1 < values.size())
-                {
-                    partitionProperties.emplace_back(std::to_string(values[i++]));
-                }
-                break;
-            case CL_DEVICE_PARTITION_BY_COUNTS:
-                partitionProperties.emplace_back("CL_DEVICE_PARTITION_BY_COUNTS");
-                while (i + 1 < values.size() && values[i + 1] != CL_DEVICE_PARTITION_BY_COUNTS_LIST_END)
-                {
-                    partitionProperties.emplace_back(std::to_string(values[i++]));
-                }
-                break;
-            case 0:
-                // The device cannot be partitioned (i.e. there is no partitioning scheme supported by
-                // the device that will return at least two sub-devices)
-                break;
-            default:
-                logger()->warn("Unexpected partition property '{}'", value);
-                break;
+            entries.emplace_back(std::move(entry));
         }
     }
-    return partitionProperties;
+    return entries;
+}
+
+// The partition types that a device supports
+json GetPartitionProperties(const std::vector<cl_device_partition_property>& values)
+{
+    json types = json::array();
+    for (const auto value : values)
+    {
+        // A lone zero means that the device can't be partitioned
+        if (value != 0)
+        {
+            types.emplace_back(GetStringFromEnum(value, devicePartitionChoices));
+        }
+    }
+    return types;
+}
+
+// How a sub-device was created: a type and its arguments, ending with a zero
+json GetPartitionType(const std::vector<cl_device_partition_property>& values)
+{
+    json result = json::array();
+    if (values.empty() || values.front() == 0)
+    {
+        return result;
+    }
+    const auto type = values.front();
+    result.emplace_back(GetStringFromEnum(type, devicePartitionChoices));
+    for (size_t i = 1; i < values.size() && values[i] != 0; ++i)
+    {
+        result.emplace_back(
+            type == CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN
+                ? GetStringFromEnum(values[i], deviceAffinityDomainChoices)
+                : std::to_string(values[i]));
+    }
+    return result;
 }
 
 // Calls a clGet*Info function for the size of a value, then for the value
@@ -342,22 +357,30 @@ std::optional<json> DecodeProperty(PropertyType type, const std::vector<unsigned
         case PropertyType::String:
             return json(ReadString(value));
         case PropertyType::Extensions:
-            return json(SplitString(ReadString(value), " "));
+            return GetList(ReadString(value), " ");
         case PropertyType::BuiltInKernels:
-            return GetKernels(ReadString(value));
+            return GetList(ReadString(value), ";");
         case PropertyType::VectorOfSizes:
         {
             const auto result = ReadValues<size_t>(value);
             return result ? std::optional<json>(*result) : std::nullopt;
         }
-        case PropertyType::DevicePartition:
+        case PropertyType::DevicePartitionProperties:
         {
             const auto result = ReadValues<cl_device_partition_property>(value);
             return result ? std::optional<json>(GetPartitionProperties(*result)) : std::nullopt;
         }
+        case PropertyType::DevicePartitionType:
+        {
+            const auto result = ReadValues<cl_device_partition_property>(value);
+            return result ? std::optional<json>(GetPartitionType(*result)) : std::nullopt;
+        }
+        case PropertyType::CommandQueueProperties:
+            return bits(commandQueuePropertiesChoices);
         case PropertyType::DeviceFPConfig:
-        case PropertyType::DeviceExecCapabilities:
             return bits(deviceFPConfigChoices);
+        case PropertyType::DeviceExecCapabilities:
+            return bits(deviceExecCapabilitiesChoices);
         case PropertyType::DeviceAffinityDomain:
             return bits(deviceAffinityDomainChoices);
         case PropertyType::DeviceType:
@@ -365,7 +388,7 @@ std::optional<json> DecodeProperty(PropertyType type, const std::vector<unsigned
         case PropertyType::DeviceMemCacheType:
             return name(ReadValue<cl_uint>(value), deviceMemCacheTypeChoices);
         case PropertyType::DeviceLocalMemType:
-            return name(ReadValue<cl_bitfield>(value), deviceLocalMemTypeChoices);
+            return name(ReadValue<cl_uint>(value), deviceLocalMemTypeChoices);
     }
     return std::nullopt;
 }

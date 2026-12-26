@@ -21,6 +21,7 @@ set(sources
 list(TRANSFORM sources PREPEND "${PROJECT_SOURCE_DIR}/src/")
 set(test_sources
     clinfo-tests.cpp
+    clinfo-properties-tests.cpp
     jsonrpc-tests.cpp
     diagnostics-parser-tests.cpp
     diagnostics-tests.cpp
