@@ -109,8 +109,8 @@ ResolvedBuiltins Resolve(const std::function<void(ITranslationUnitStore &)> &con
     store->OnFileOpen(kernel, content);
 
     auto declaration = CreateDeclaration(store);
-    const auto resolves = [&](const utils::Position &position) {
-        auto results = declaration->GetDeclarations(kernel, position);
+    const auto resolves = [&](const utils::Position &at) {
+        auto results = declaration->GetDeclarations(kernel, at);
         return !results.empty() && results.front().uri.find("opencl-c.h") != std::string::npos;
     };
     // 0-based: the two calls

@@ -349,7 +349,7 @@ TEST_F(HeaderDiagnosticsTest, GivesNotesAsDiagnosticsWithoutRelatedInformationSu
 
     auto result = CreateDiagnosticsParser()->ParseDiagnostics(log, source, 10, false);
 
-    const auto name = header.filename().string();
+    const auto fileName = header.filename().string();
     ASSERT_EQ(result.size(), 4);
     for (const auto& diagnostic : result)
     {
@@ -358,9 +358,9 @@ TEST_F(HeaderDiagnosticsTest, GivesNotesAsDiagnosticsWithoutRelatedInformationSu
     EXPECT_EQ(result[1]["message"], "opencl-c.h: candidate function not viable");
     EXPECT_EQ(result[1]["range"], result[0]["range"]);
     EXPECT_EQ(result[1]["severity"], 3);
-    EXPECT_EQ(result[2]["message"], name + ":1: 'helper' declared here");
+    EXPECT_EQ(result[2]["message"], fileName + ":1: 'helper' declared here");
     EXPECT_EQ(result[2]["range"], result[0]["range"]);
-    EXPECT_EQ(result[3]["message"], name + ":1: unknown type name 'x'");
+    EXPECT_EQ(result[3]["message"], fileName + ":1: unknown type name 'x'");
     // such notes count toward the limit
     EXPECT_EQ(CreateDiagnosticsParser()->ParseDiagnostics(log, source, 2, false).size(), 2);
 }
