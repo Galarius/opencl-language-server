@@ -52,6 +52,32 @@ std::string WithoutPrivate(std::string signature);
 std::string CommentText(CXCursor cursor);
 
 /**
+ The tokens of a whole file, comments included
+ */
+class FileTokens
+{
+public:
+    FileTokens(CXTranslationUnit tu, CXFile file);
+    ~FileTokens();
+    FileTokens(const FileTokens &) = delete;
+    FileTokens &operator=(const FileTokens &) = delete;
+
+    // The token that covers an offset, or \c Size() if there is none
+    unsigned Find(unsigned offset) const;
+    unsigned Size() const { return m_count; }
+    CXTokenKind Kind(unsigned i) const { return clang_getTokenKind(m_tokens[i]); }
+    // Empty unless the token is a comment
+    std::string Comment(unsigned i) const;
+    unsigned StartLine(unsigned i) const;
+    unsigned EndLine(unsigned i) const;
+
+private:
+    CXTranslationUnit m_tu;
+    CXToken *m_tokens = nullptr;
+    unsigned m_count = 0;
+};
+
+/**
  The headers comment only one of the overloads of a built-in function, so the
  comments are looked up by name
  */

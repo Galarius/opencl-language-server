@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <filesystem>
+#include <fstream>
 
 using namespace ocls;
 using namespace testing;
@@ -219,6 +220,151 @@ TEST_F(HoverTest, ConstantInitializer_shouldBeShownAsWritten)
 
     ASSERT_TRUE(result);
     EXPECT_EQ(result->signature, "float limit = M_PI_F");
+}
+
+TEST_F(HoverTest, MacroComment_shouldBeRightAboveOrAfterItsLastLine)
+{
+    store->OnFileChange(
+        KERNEL_FILE,
+        "/** @file of the project */\n"
+        "\n"
+        "#define WIDTH 8\n"
+        "#define SUM(a, b) \\\n"
+        "    ((a) + (b)) ///< after the last line\n"
+        "void f(void) { WIDTH; SUM(1, 2); }\n");
+
+    const std::pair<utils::Position, const char *> macros[] = {{{5, 16}, ""}, {{5, 23}, "after the last line"}};
+    for (const auto &[position, comment] : macros)
+    {
+        const auto result = hover->GetHover(KERNEL_FILE, position);
+
+        ASSERT_TRUE(result) << position.character;
+        EXPECT_EQ(result->documentation, comment) << position.character;
+    }
+}
+
+TEST_F(HoverTest, UserSymbols_shouldShowTheirComments)
+{
+    store->OnFileChange(
+        KERNEL_FILE,
+        "/** macro */\n"                                  // 0
+        "#define LIMIT 10\n"                              // 1
+        "/// lines of\n"                                  // 2
+        "/// a macro\n"                                   // 3
+        "#define TWICE(x) ((x) * 2)\n"                    // 4
+        "#define SIZE 4 ///< after it\n"                  // 5
+        "#define NEXT 5\n"                                // 6
+        "int a; /** about a */\n"                         // 7
+        "#define BARE 1\n"                                // 8
+        "/** struct */\n"                                 // 9
+        "struct Point { int x; /**< field */ };\n"        // 10
+        "/** union */\n"                                  // 11
+        "union Bits { int i; };\n"                        // 12
+        "/// typedef\n"                                   // 13
+        "typedef struct Point point_t;\n"                 // 14
+        "/// enum\n"                                      // 15
+        "enum Color { RED /**< constant */ };\n"          // 16
+        "void f(void) {\n"                                // 17
+        "    LIMIT; TWICE(1); SIZE; NEXT; BARE;\n"        // 18
+        "    struct Point p; p.x; union Bits b;\n"        // 19
+        "    point_t q; enum Color c = RED;\n"            // 20
+        "}\n");
+
+    const std::pair<utils::Position, const char *> symbols[] = {
+        {{18, 5}, "macro"},
+        {{18, 12}, "lines of\na macro"},
+        {{18, 22}, "after it"},
+        {{18, 28}, ""},
+        {{18, 34}, ""},
+        {{19, 12}, "struct"},
+        {{19, 22}, "field"},
+        {{19, 31}, "union"},
+        {{20, 5}, "typedef"},
+        {{20, 21}, "enum"},
+        {{20, 31}, "constant"}};
+    for (const auto &[position, comment] : symbols)
+    {
+        const auto result = hover->GetHover(KERNEL_FILE, position);
+
+        ASSERT_TRUE(result) << position.line << ":" << position.character;
+        EXPECT_EQ(result->documentation, comment) << position.line << ":" << position.character;
+    }
+}
+
+TEST_F(HoverTest, MacroComments_shouldBeToldApartFromCodeAndStrings)
+{
+    store->OnFileChange(
+        KERNEL_FILE,
+        "/** about a */\n"
+        "int a;\n"
+        "// a stray end */\n"
+        "#define STRAY 1\n"
+        "#define URL \"///< not a comment\"\n"
+        "/** about /* nesting */\n"
+        "#define NESTED 2\n"
+        "void f(void) { STRAY; URL; NESTED; }\n");
+
+    const std::pair<utils::Position, const char *> macros[] = {
+        {{7, 16}, ""}, {{7, 23}, ""}, {{7, 28}, "about /* nesting"}};
+    for (const auto &[position, comment] : macros)
+    {
+        const auto result = hover->GetHover(KERNEL_FILE, position);
+
+        ASSERT_TRUE(result) << position.character;
+        EXPECT_EQ(result->documentation, comment) << position.character;
+    }
+}
+
+TEST_F(HoverTest, UserSymbolsOfCpp_shouldShowTheirComments)
+{
+    const std::string file = (fs::temp_directory_path() / "hover.clcpp").string();
+    const std::string source = "/// namespace\n"                                    // 0
+                               "namespace geo {\n"                                  // 1
+                               "/// class\n"                                        // 2
+                               "class Circle {\n"                                   // 3
+                               "public:\n"                                          // 4
+                               "    /// constructor\n"                              // 5
+                               "    Circle(int r) : radius(r) {}\n"                 // 6
+                               "    /// method\n"                                   // 7
+                               "    int area() const { return radius; }\n"          // 8
+                               "    /// static method\n"                            // 9
+                               "    static int unit() { return 1; }\n"              // 10
+                               "    int radius; ///< member\n"                      // 11
+                               "};\n"                                               // 12
+                               "/// template\n"                                     // 13
+                               "template <typename T> T twice(T v) { return v; }\n" // 14
+                               "/// alias\n"                                        // 15
+                               "using Disc = Circle;\n"                             // 16
+                               "}\n"                                                // 17
+                               "void f() {\n"                                       // 18
+                               "    geo::Circle c(2);\n"                            // 19
+                               "    c.area(); c.radius; geo::Circle::unit();\n"     // 20
+                               "    geo::twice(1); geo::Disc d(1);\n"               // 21
+                               "}\n";
+    std::ofstream(file) << source;
+    const auto options = BuildDefaultTranslationOptions("CL2.0");
+    const auto cppOptions = BuildDefaultTranslationOptions("CLC++");
+    store->SetTranslationOptions({options, cppOptions});
+    store->OnFileOpen(file, source);
+
+    const std::pair<utils::Position, const char *> symbols[] = {
+        {{19, 5}, "namespace"},
+        {{19, 10}, "class"},
+        {{6, 6}, "constructor"},
+        {{20, 7}, "method"},
+        {{20, 17}, "member"},
+        {{20, 38}, "static method"},
+        {{21, 10}, "template"},
+        {{21, 25}, "alias"}};
+    for (const auto &[position, comment] : symbols)
+    {
+        const auto result = hover->GetHover(file, position);
+
+        ASSERT_TRUE(result) << position.line << ":" << position.character;
+        EXPECT_EQ(result->documentation, comment) << position.line << ":" << position.character;
+    }
+    store->OnFileClose(file);
+    fs::remove(file);
 }
 
 TEST(WithoutPrivateTest, shouldKeepTheNamesThatContainTheWord)

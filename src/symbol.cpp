@@ -35,6 +35,86 @@ CXCursor FirstOverload(CXCursor overloads)
     return first;
 }
 
+// Whether a comment is for documentation: of what follows it, or with "<" of what precedes it
+bool IsDocComment(std::string_view comment, bool ofPrevious)
+{
+    for (const std::string_view marker : {"///", "//!", "/**", "/*!"})
+    {
+        if (comment.rfind(marker, 0) == 0)
+        {
+            const bool hasArrow = comment.size() > marker.size() && comment[marker.size()] == '<';
+            return hasArrow == ofPrevious;
+        }
+    }
+    return false;
+}
+
+// The comment after a macro, on its last line
+std::string TrailingComment(const ocls::FileTokens &tokens, unsigned name, unsigned lastLine)
+{
+    for (unsigned i = name + 1; i < tokens.Size() && tokens.StartLine(i) <= lastLine; ++i)
+    {
+        auto comment = tokens.Comment(i);
+        if (IsDocComment(comment, true))
+        {
+            return comment;
+        }
+    }
+    return {};
+}
+
+// The comment right above the "#" of a macro: a block, or lines that follow each other
+std::string PrecedingComment(const ocls::FileTokens &tokens, unsigned hash)
+{
+    std::string comment;
+    for (unsigned end = hash; end > 0; --end)
+    {
+        const unsigned i = end - 1;
+        const auto text = tokens.Comment(i);
+        // One after code describes that code
+        const bool startsLine = i == 0 || tokens.EndLine(i - 1) < tokens.StartLine(i);
+        const bool isBlock = text.rfind("/*", 0) == 0;
+        // \c end is the "#" at first, and then the line of the comment that was taken last
+        const bool isFarAbove = tokens.EndLine(i) + 1 != tokens.StartLine(end);
+        const bool isAnother = isBlock && !comment.empty();
+        const bool isApart = isFarAbove || isAnother;
+        if (!startsLine || isApart || !IsDocComment(text, false))
+        {
+            break;
+        }
+        comment = comment.empty() ? text : text + "\n" + comment;
+        if (isBlock)
+        {
+            break;
+        }
+    }
+    return comment;
+}
+
+// libclang attaches comments to declarations only, so that of a macro is taken from the tokens of its file
+std::string RawMacroComment(CXCursor cursor)
+{
+    CXFile file = nullptr;
+    unsigned offset = 0, lastLine = 0;
+    clang_getSpellingLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, &offset);
+    // A macro may be continued on further lines
+    const CXSourceLocation end = clang_getRangeEnd(clang_getCursorExtent(cursor));
+    clang_getSpellingLocation(end, nullptr, &lastLine, nullptr, nullptr);
+    if (!file)
+    {
+        return {};
+    }
+    const ocls::FileTokens tokens(clang_Cursor_getTranslationUnit(cursor), file);
+    const unsigned name = tokens.Find(offset);
+    // "#" and "define" precede the name
+    if (name < 2 || name == tokens.Size())
+    {
+        return {};
+    }
+    const auto trailing = TrailingComment(tokens, name, lastLine);
+    return trailing.empty() ? PrecedingComment(tokens, name - 2) : trailing;
+}
+
 CXChildVisitResult visitForComments(CXCursor cursor, CXCursor /*parent*/, CXClientData clientData)
 {
     auto *comments = static_cast<std::unordered_map<std::string, std::string> *>(clientData);
@@ -81,6 +161,61 @@ Reference GetReference(CXCursor cursor)
         return {FirstOverload(declaration), overloads - 1};
     }
     return {declaration, 0};
+}
+
+FileTokens::FileTokens(CXTranslationUnit tu, CXFile file) : m_tu {tu}
+{
+    size_t size = 0;
+    if (!clang_getFileContents(tu, file, &size))
+    {
+        return;
+    }
+    const CXSourceRange whole = clang_getRange(
+        clang_getLocationForOffset(tu, file, 0),
+        clang_getLocationForOffset(tu, file, static_cast<unsigned>(size)));
+    clang_tokenize(tu, whole, &m_tokens, &m_count);
+}
+
+FileTokens::~FileTokens()
+{
+    clang_disposeTokens(m_tu, m_tokens, m_count);
+}
+
+unsigned FileTokens::Find(unsigned offset) const
+{
+    for (unsigned i = 0; i < m_count; ++i)
+    {
+        unsigned start = 0, end = 0;
+        const CXSourceRange extent = clang_getTokenExtent(m_tu, m_tokens[i]);
+        clang_getSpellingLocation(clang_getRangeStart(extent), nullptr, nullptr, nullptr, &start);
+        clang_getSpellingLocation(clang_getRangeEnd(extent), nullptr, nullptr, nullptr, &end);
+        if (start <= offset && offset < end)
+        {
+            return i;
+        }
+    }
+    return m_count;
+}
+
+std::string FileTokens::Comment(unsigned i) const
+{
+    return Kind(i) == CXToken_Comment ? ToString(clang_getTokenSpelling(m_tu, m_tokens[i])) : std::string();
+}
+
+unsigned FileTokens::StartLine(unsigned i) const
+{
+    unsigned line = 0;
+    const CXSourceRange extent = clang_getTokenExtent(m_tu, m_tokens[i]);
+    clang_getSpellingLocation(clang_getRangeStart(extent), nullptr, &line, nullptr, nullptr);
+    return line;
+}
+
+unsigned FileTokens::EndLine(unsigned i) const
+{
+    unsigned line = 0;
+    const CXSourceRange extent = clang_getTokenExtent(m_tu, m_tokens[i]);
+    clang_getSpellingLocation(clang_getRangeEnd(extent), nullptr, &line, nullptr, nullptr);
+    return line;
 }
 
 bool IsMadeByCompiler(CXCursor cursor)
@@ -134,7 +269,8 @@ std::string WithoutPrivate(std::string signature)
 
 std::string CommentText(CXCursor cursor)
 {
-    const auto comment = ToString(clang_Cursor_getRawCommentText(cursor));
+    const bool isMacro = clang_getCursorKind(cursor) == CXCursor_MacroDefinition;
+    const auto comment = isMacro ? RawMacroComment(cursor) : ToString(clang_Cursor_getRawCommentText(cursor));
     std::istringstream stream(comment);
     std::string text, line;
     while (std::getline(stream, line))
