@@ -258,6 +258,56 @@ TEST_F(HoverTest, ConstantInitializer_shouldBeShownAsWritten)
     EXPECT_EQ(result->signature, "float limit = M_PI_F");
 }
 
+TEST_F(HoverTest, BuiltinThatIsAnOperator_shouldShowWhatTheSpecificationSays)
+{
+    const auto options = BuildDefaultTranslationOptions("CL2.0");
+    store->SetTranslationOptions({options, options});
+    store->OnFileChange(
+        KERNEL_FILE,
+        "void f(global int* g) {\n"
+        "    to_global(g); to_local(g); to_private(g); vec_step(int4);\n"
+        "    to_global(); // to_global\n"
+        "}\n");
+
+    const std::pair<const char *, utils::Position> calls[] = {
+        {"to_global", {1, 6}},
+        {"to_local", {1, 20}},
+        {"to_private", {1, 33}},
+        {"vec_step", {1, 49}},
+        {"to_global", {2, 6}}};
+    for (const auto &[name, position] : calls)
+    {
+        const auto result = hover->GetHover(KERNEL_FILE, position);
+
+        ASSERT_TRUE(result) << name;
+        EXPECT_EQ(result->signature, FindSpecEntry(name)->prototypes) << name;
+        EXPECT_EQ(result->documentation, FindSpecEntry(name)->description) << name;
+        EXPECT_EQ(result->reference, SpecificationOf(name)) << name;
+    }
+    EXPECT_FALSE(hover->GetHover(KERNEL_FILE, {2, 22})); // in the comment
+}
+
+TEST_F(HoverTest, UserSymbolNamedAsAnOperator_shouldShowItsOwnComment)
+{
+    store->OnFileChange(
+        KERNEL_FILE,
+        "enum E { to_local = 1, /** enum constant */ to_private };\n"
+        "/** empty macro */\n"
+        "#define to_global\n"
+        "void f(void) { to_private; }\n");
+
+    const std::pair<utils::Position, const char *> symbols[] = {
+        {{0, 46}, "enum constant"}, {{3, 17}, "enum constant"}, {{2, 10}, "empty macro"}};
+    for (const auto &[position, comment] : symbols)
+    {
+        const auto result = hover->GetHover(KERNEL_FILE, position);
+
+        ASSERT_TRUE(result) << position.line << ":" << position.character;
+        EXPECT_EQ(result->documentation, comment);
+        EXPECT_EQ(result->reference, "");
+    }
+}
+
 TEST_F(HoverTest, MacroComment_shouldBeRightAboveOrAfterItsLastLine)
 {
     store->OnFileChange(

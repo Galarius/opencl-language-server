@@ -12,6 +12,9 @@
 
 #include <clang-c/Index.h>
 
+#include <algorithm>
+#include <iterator>
+
 namespace {
 
 auto logger()
@@ -20,6 +23,9 @@ auto logger()
 }
 
 using ocls::ToString;
+
+// Built-ins that clang treats as operators, so that a call of one refers to no declaration
+constexpr std::string_view operatorBuiltins[] = {"to_global", "to_local", "to_private", "vec_step"};
 
 struct Identifier
 {
@@ -76,6 +82,28 @@ std::optional<Identifier> IdentifierAt(CXTranslationUnit tu, CXFile file, CXSour
 std::string Spelling(CXCursor cursor)
 {
     return ToString(clang_getCursorSpelling(cursor));
+}
+
+// Whether a declaration is in the source. One that clang makes up is only its name.
+bool IsWritten(CXCursor cursor)
+{
+    const CXSourceRange extent = clang_getCursorExtent(cursor);
+    unsigned start = 0, end = 0;
+    clang_getSpellingLocation(clang_getRangeStart(extent), nullptr, nullptr, nullptr, &start);
+    clang_getSpellingLocation(clang_getRangeEnd(extent), nullptr, nullptr, nullptr, &end);
+    return end - start != Spelling(cursor).size();
+}
+
+// Whether the code at an offset is a word of it, rather than of a comment or a string
+bool IsCode(CXTranslationUnit tu, CXFile file, unsigned offset)
+{
+    const ocls::FileTokens tokens(tu, file);
+    const unsigned i = tokens.Find(offset);
+    if (i == tokens.Size())
+    {
+        return false;
+    }
+    return tokens.Kind(i) == CXToken_Identifier || tokens.Kind(i) == CXToken_Keyword;
 }
 
 // "#define" with the tokens of the macro, spaced as they are written
@@ -303,13 +331,35 @@ std::optional<Hover> HoverProvider::GetHover(const std::string &filePath, const 
     const bool isNull = clang_Cursor_isNull(declaration);
     const bool isOfIdentifier = !isNull && Spelling(declaration) == identifier->name;
 
+    Hover hover;
+    const CXSourceLocation start = clang_getRangeStart(identifier->range);
+    const CXSourceLocation end = clang_getRangeEnd(identifier->range);
+    hover.range = {GetPosition(tu, start), GetPosition(tu, end)};
+
+    // A function of the user may have the name of such a built-in, before it became one
+    // Only a function is made up by clang. An enum constant or an empty macro is just its name too.
+    const bool isFunction = isOfIdentifier && clang_getCursorKind(declaration) == CXCursor_FunctionDecl;
+    const bool isUsers = isOfIdentifier && (!isFunction || IsWritten(declaration));
+    const auto *operators = std::begin(operatorBuiltins);
+    const bool isOperator = std::find(operators, std::end(operatorBuiltins), identifier->name)
+                            != std::end(operatorBuiltins);
+    if (isOperator && !isUsers && IsCode(tu, file, identifier->offset))
+    {
+        const SpecEntry *entry = FindSpecEntry(identifier->name);
+        if (entry)
+        {
+            // The compiler has no signature to show
+            hover.signature = entry->prototypes;
+            DescribeFromSpecification(hover, *entry);
+            return hover;
+        }
+    }
     if (!isOfIdentifier)
     {
         logger()->debug("Nothing is known about '{}'", identifier->name);
         return std::nullopt;
     }
 
-    Hover hover;
     const auto signature = Signature(tu, declaration);
     hover.signature = WithoutPrivate(signature);
     hover.signature = WithoutRepeatedAccess(hover.signature);
@@ -325,9 +375,6 @@ std::optional<Hover> HoverProvider::GetHover(const std::string &filePath, const 
         hover.signature += "\n// and " + count + " more overloads";
     }
     Describe(hover, tu, declaration, identifier->name);
-    const CXSourceLocation start = clang_getRangeStart(identifier->range);
-    const CXSourceLocation end = clang_getRangeEnd(identifier->range);
-    hover.range = {GetPosition(tu, start), GetPosition(tu, end)};
     return hover;
 }
 
