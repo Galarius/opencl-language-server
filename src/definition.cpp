@@ -7,6 +7,7 @@
 
 #include "definition.hpp"
 #include "location.hpp"
+#include "symbol.hpp"
 #include "log.hpp"
 
 #include <clang-c/Index.h>
@@ -103,11 +104,7 @@ std::vector<Location> Definition::GetDefinitions(
     }
 
     // If we're sitting on a reference/use, resolve to the declaration first.
-    CXCursor declCursor = clang_getCursorReferenced(cursor);
-    if (clang_Cursor_isNull(declCursor))
-    {
-        declCursor = cursor;
-    }
+    const CXCursor declCursor = GetReference(cursor).declaration;
 
     // If the cursor we resolved to is already a definition, that's
     // the only "definition" - return it directly.

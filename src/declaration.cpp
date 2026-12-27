@@ -7,6 +7,7 @@
 
 #include "declaration.hpp"
 #include "location.hpp"
+#include "symbol.hpp"
 #include "log.hpp"
 
 #include <clang-c/Index.h>
@@ -64,11 +65,7 @@ std::vector<Location> Declaration::GetDeclarations(const std::string &filePath, 
     // this already yields the CXCursor_MacroDefinition cursor. For a
     // function/variable use it yields whichever declaration cursor the
     // AST happened to attach the reference to (may be the definition).
-    CXCursor referenced = clang_getCursorReferenced(cursor);
-    if (clang_Cursor_isNull(referenced))
-    {
-        referenced = cursor;
-    }
+    const CXCursor referenced = GetReference(cursor).declaration;
 
     // "Declaration" should prefer the first-seen prototype/forward-decl
     // over a body-bearing definition. clang_getCanonicalCursor gives us

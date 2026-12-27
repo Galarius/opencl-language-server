@@ -150,3 +150,19 @@ TEST(DeclarationFeatureTest, DoesNotResolveBuiltinTheDeviceLacks)
     EXPECT_FALSE(result.atomicFetchAdd);
     EXPECT_TRUE(result.getGlobalID);
 }
+
+TEST_F(DeclarationTest, CaretAfterAName_shouldFindItsDeclaration)
+{
+    // Between PM_RED and its parenthesis
+    EXPECT_EQ(declaration->GetDeclarations(KERNEL_FILE, {27, 25}).size(), 1);
+}
+
+TEST_F(DeclarationTest, CallThatFitsNoOverload_shouldGoToTheFirstOne)
+{
+    store->OnFileChange(KERNEL_FILE, "void f(float x) { fma(x); }\n");
+
+    const auto results = declaration->GetDeclarations(KERNEL_FILE, {0, 19});
+
+    ASSERT_EQ(results.size(), 1);
+    EXPECT_NE(results.front().uri.find("opencl-c.h"), std::string::npos);
+}
