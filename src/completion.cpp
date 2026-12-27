@@ -6,6 +6,7 @@
 //
 
 #include "completion.hpp"
+#include "symbol.hpp"
 #include "location.hpp"
 #include "log.hpp"
 
@@ -284,7 +285,8 @@ public:
         const std::string &filePath, const utils::Position &position) override;
 
 private:
-    std::vector<CompletionResult> FilterCompletions(CXCodeCompleteResults *compResults, const std::string &prefix);
+    std::vector<CompletionResult> FilterCompletions(
+        CXCodeCompleteResults *compResults, const std::string &prefix, BuiltinComments &comments);
 
     std::optional<std::string> GetPrefix(
         const CXTranslationUnit &translationUnit,
@@ -363,7 +365,7 @@ std::optional<std::string> Completion::GetPrefix(
 }
 
 std::vector<CompletionResult> Completion::FilterCompletions(
-    CXCodeCompleteResults *compResults, const std::string &prefix)
+    CXCodeCompleteResults *compResults, const std::string &prefix, BuiltinComments &comments)
 {
     std::vector<CompletionResult> completions;
     for (auto i = 0U; i < compResults->NumResults; ++i)
@@ -408,10 +410,16 @@ std::vector<CompletionResult> Completion::FilterCompletions(
             clang_disposeString(chunkText);
 
             bool isSnippet;
-            std::string detail = getCompletionDetail(compString);
-            std::string insertText = getCompletionInsertText(compString, isSnippet);
+            std::string detail = WithoutPrivate(getCompletionDetail(compString));
+            std::string insertText = WithoutPrivate(getCompletionInsertText(compString, isSnippet));
             std::string documentation = getBriefComment(compString);
             CompletionItemKind itemKind = mapCursorKindToCompletionKind(result.CursorKind);
+            // A function of a namespace or a class is the user's, whatever its name
+            if (documentation.empty() && itemKind == CompletionItemKind::function &&
+                ToString(clang_getCompletionParent(compString, nullptr)).empty())
+            {
+                documentation = comments.Find(label);
+            }
             std::string sortText = getSortText(priority);
             std::vector<std::string> commitChars = getCommitCharacters(itemKind);
             std::vector<unsigned> itemTags = getTags(isDeprecated);
@@ -511,7 +519,8 @@ std::vector<CompletionResult> Completion::GetCompletions(
         }
 
         logger()->trace("Completions: {}", compResults->NumResults);
-        completions = FilterCompletions(compResults, *prefix);
+        BuiltinComments comments(translationUnit);
+        completions = FilterCompletions(compResults, *prefix, comments);
     } while (false);
 
     clang_disposeCodeCompleteResults(compResults);

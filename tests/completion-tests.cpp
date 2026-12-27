@@ -189,3 +189,45 @@ TEST_F(CompletionTest, CompletionAfterNonAsciiText_shouldUseUTF16Columns)
 
     EXPECT_TRUE(std::any_of(results.begin(), results.end(), [](const CompletionResult &r) { return r.label == "helper"; }));
 }
+
+TEST_F(CompletionTest, BuiltinOverloads_shouldAllBeDocumented_withoutThePrivateAddressSpace)
+{
+    const auto options = BuildDefaultTranslationOptions("CL1.2");
+    store->SaveHeaders();
+    store->SetTranslationOptions({options, options});
+    store->OnFileChange(KERNEL_FILE, "void f(float4 a) {\n    fma\n}\n");
+
+    const auto results = completion->GetCompletions(KERNEL_FILE, {1, 7});
+
+    size_t overloads = 0;
+    for (const auto &result : results)
+    {
+        if (result.label != "fma")
+        {
+            continue;
+        }
+        ++overloads;
+        EXPECT_NE(result.documentation.find("correctly rounded"), std::string::npos) << result.detail;
+        EXPECT_EQ(result.detail.find("__private"), std::string::npos) << result.detail;
+        EXPECT_EQ(result.insertText.find("__private"), std::string::npos) << result.insertText;
+    }
+    EXPECT_GT(overloads, 1);
+}
+
+TEST_F(CompletionTest, FunctionOfANamespace_shouldNotTakeTheCommentOfABuiltin)
+{
+    // Files are parsed as C++ for OpenCL by their extension, and have to exist
+    const auto file = (fs::temp_directory_path() / "ocls-completion-test.clcpp").string();
+    std::ofstream(file) << "";
+    const auto options = BuildDefaultTranslationOptions("CLC++2021");
+    store->SaveHeaders();
+    store->SetTranslationOptions({options, options});
+    store->OnFileOpen(file, "namespace mine { int fma(int a); }\nvoid f() {\n    mine::fm\n}\n");
+
+    const auto results = completion->GetCompletions(file, {2, 12});
+    store->OnFileClose(file);
+    fs::remove(file);
+
+    ASSERT_EQ(results.size(), 1);
+    EXPECT_EQ(results.front().documentation, "");
+}
