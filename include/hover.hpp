@@ -23,7 +23,8 @@ namespace ocls {
 struct Hover
 {
     std::string signature;
-    std::string documentation; // the comment of the declaration, as plain text
+    std::string documentation; // from the specification or the comment of the declaration, as plain text
+    std::string notes;         // of the specification about related functions, as plain text
     std::string reference;     // a link to the specification, for built-ins
     utils::Range range;        // of the symbol
 

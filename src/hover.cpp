@@ -7,6 +7,7 @@
 
 #include "hover.hpp"
 #include "symbol.hpp"
+#include "spec.hpp"
 #include "log.hpp"
 
 #include <clang-c/Index.h>
@@ -178,8 +179,10 @@ std::string EscapeMarkdown(const std::string &text)
 {
     constexpr std::string_view special = "\\`*_[]<>#|~";
     std::string result;
+    bool isIndentation = true;
     for (const char c : text)
     {
+        isIndentation = isIndentation && c == ' ';
         const bool isSpecial = special.find(c) != std::string_view::npos;
         if (isSpecial)
         {
@@ -190,9 +193,46 @@ std::string EscapeMarkdown(const std::string &text)
         {
             result += "  ";
         }
-        result += c;
+        // Indented lines, as of an example, would make a code block that shows the escapes
+        if (isIndentation)
+        {
+            result += "&nbsp;";
+        }
+        else
+        {
+            result += c;
+        }
+        isIndentation = isIndentation || c == '\n';
     }
     return result;
+}
+
+void DescribeFromSpecification(ocls::Hover &hover, const ocls::SpecEntry &entry)
+{
+    hover.documentation = entry.description;
+    hover.notes = entry.notes;
+    hover.reference = std::string(OPENCL_C_SPECIFICATION_URL) + "#" + std::string(entry.anchor);
+}
+
+// What the specification says about a built-in, and otherwise what its declaration says
+void Describe(ocls::Hover &hover, CXTranslationUnit tu, CXCursor declaration, const std::string &name)
+{
+    const bool isBuiltin = ocls::IsBuiltin(declaration);
+    const ocls::SpecEntry *entry = isBuiltin ? ocls::FindSpecEntry(name) : nullptr;
+    if (entry)
+    {
+        DescribeFromSpecification(hover, *entry);
+        return;
+    }
+
+    hover.documentation = ocls::CommentText(declaration);
+    const bool isFunction = clang_getCursorKind(declaration) == CXCursor_FunctionDecl;
+    const bool isUndocumentedBuiltin = hover.documentation.empty() && isBuiltin && isFunction;
+    if (isUndocumentedBuiltin)
+    {
+        hover.documentation = ocls::BuiltinComments(tu).Find(name);
+    }
+    hover.reference = isBuiltin ? OPENCL_C_SPECIFICATION_URL : "";
 }
 
 } // namespace
@@ -210,6 +250,12 @@ nlohmann::json Hover::toJson(bool markdownSupport) const
     {
         const auto text = markdownSupport ? EscapeMarkdown(documentation) : documentation;
         value += "\n\n" + text;
+    }
+    if (!notes.empty())
+    {
+        const auto text = markdownSupport ? EscapeMarkdown(notes) : notes;
+        const std::string separator = markdownSupport ? "\n\n---\n\n" : "\n\n";
+        value += separator + text;
     }
     if (!reference.empty())
     {
@@ -256,13 +302,13 @@ std::optional<Hover> HoverProvider::GetHover(const std::string &filePath, const 
     // Otherwise the cursor is of something around the identifier, such as a keyword
     const bool isNull = clang_Cursor_isNull(declaration);
     const bool isOfIdentifier = !isNull && Spelling(declaration) == identifier->name;
+
     if (!isOfIdentifier)
     {
         logger()->debug("Nothing is known about '{}'", identifier->name);
         return std::nullopt;
     }
 
-    const bool isBuiltin = IsBuiltin(declaration);
     Hover hover;
     const auto signature = Signature(tu, declaration);
     hover.signature = WithoutPrivate(signature);
@@ -278,18 +324,10 @@ std::optional<Hover> HoverProvider::GetHover(const std::string &filePath, const 
         const auto count = std::to_string(otherOverloads);
         hover.signature += "\n// and " + count + " more overloads";
     }
-    hover.documentation = CommentText(declaration);
-    const bool isFunction = clang_getCursorKind(declaration) == CXCursor_FunctionDecl;
-    const bool isUndocumentedBuiltin = hover.documentation.empty() && isBuiltin && isFunction;
-    if (isUndocumentedBuiltin)
-    {
-        hover.documentation = BuiltinComments(tu).Find(identifier->name);
-    }
-    hover.reference = isBuiltin ? OPENCL_C_SPECIFICATION_URL : "";
+    Describe(hover, tu, declaration, identifier->name);
     const CXSourceLocation start = clang_getRangeStart(identifier->range);
     const CXSourceLocation end = clang_getRangeEnd(identifier->range);
     hover.range = {GetPosition(tu, start), GetPosition(tu, end)};
-
     return hover;
 }
 

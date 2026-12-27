@@ -6,6 +6,7 @@
 //
 
 #include "hover.hpp"
+#include "spec.hpp"
 #include "symbol.hpp"
 #include "translation.hpp"
 #include "utils.hpp"
@@ -36,6 +37,12 @@ const std::string SOURCE = "#define SCALE(x) ((x) * 2)\n"                       
                            "    barrier(CLK_LOCAL_MEM_FENCE);\n"                       // 8
                            "    /* é𝄞 */ o[2] = increment(2); printf(\"%d\", o[2]);\n" // 9
                            "}\n";                                                      // 10
+
+// The section of the specification about a function
+std::string SpecificationOf(const char *name)
+{
+    return std::string(OPENCL_C_SPECIFICATION_URL) + "#" + std::string(FindSpecEntry(name)->anchor);
+}
 
 class HoverTest : public ::testing::Test
 {
@@ -73,14 +80,43 @@ TEST_F(HoverTest, UserFunction_shouldShowItsDeclarationAndComment)
     EXPECT_EQ(result->range.end.character, 26);
 }
 
-TEST_F(HoverTest, BuiltinOverload_shouldShowTheCommentOfItsName_andTheSpecification)
+TEST_F(HoverTest, BuiltinOverload_shouldShowWhatTheSpecificationSays)
 {
     const auto result = hover->GetHover(KERNEL_FILE, {6, 12});
 
     ASSERT_TRUE(result);
     EXPECT_EQ(result->signature, "float4 fma(float4, float4, float4)");
-    EXPECT_NE(result->documentation.find("correctly rounded"), std::string::npos);
-    EXPECT_EQ(result->reference, OPENCL_C_SPECIFICATION_URL);
+    EXPECT_EQ(result->documentation, FindSpecEntry("fma")->description);
+    EXPECT_NE(result->notes.find("generic type name gentype"), std::string::npos);
+    EXPECT_EQ(result->reference, SpecificationOf("fma"));
+}
+
+TEST_F(HoverTest, ConversionOfAnyType_shouldShowTheSpecificationOfConversions)
+{
+    store->OnFileChange(KERNEL_FILE, "void f(float x) { convert_int_sat_rte(x); }\n");
+
+    const auto result = hover->GetHover(KERNEL_FILE, {0, 22});
+
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->reference, SpecificationOf("convert_destType"));
+}
+
+TEST_F(HoverTest, UserFunctionNamedAsABuiltin_shouldShowItsOwnComment)
+{
+    // An overload of a function that the specification describes
+    store->OnFileChange(
+        KERNEL_FILE,
+        "struct S { int x; };\n"
+        "/// mine\n"
+        "int __attribute__((overloadable)) ctz(struct S s);\n"
+        "void f(struct S s) { ctz(s); }\n");
+
+    const auto result = hover->GetHover(KERNEL_FILE, {3, 22});
+
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->documentation, "mine");
+    EXPECT_EQ(result->notes, "");
+    EXPECT_EQ(result->reference, "");
 }
 
 TEST_F(HoverTest, VariadicBuiltin_shouldShowItsEllipsis)
@@ -122,7 +158,7 @@ TEST_F(HoverTest, FunctionWithoutDeclaration_shouldShowItsName)
 
     ASSERT_TRUE(result);
     EXPECT_EQ(result->signature, "read_pipe(...)");
-    EXPECT_EQ(result->reference, OPENCL_C_SPECIFICATION_URL);
+    EXPECT_EQ(result->reference, SpecificationOf("read_pipe"));
 }
 
 TEST_F(HoverTest, Macros_shouldShowTheirDefinition)
@@ -384,16 +420,18 @@ TEST_F(HoverTest, AnythingButAnIdentifier_shouldHaveNoHover)
 
 TEST(HoverJsonTest, shouldFollowTheFormatThatTheClientSupports)
 {
-    const Hover value {"int f(void)", "a * b\nsecond", "https://example.com", {{1, 2}, {1, 3}}};
+    const Hover value {"int f(void)", "a * b\nsecond", "see:\n\n    x_y", "https://example.com", {{1, 2}, {1, 3}}};
 
     const auto markdown = value.toJson(true);
     EXPECT_EQ(markdown["contents"]["kind"], "markdown");
     EXPECT_EQ(
         markdown["contents"]["value"],
-        "```opencl\nint f(void)\n```\n\na \\* b  \nsecond\n\n[OpenCL C specification](https://example.com)");
+        "```opencl\nint f(void)\n```\n\na \\* b  \nsecond"
+        "\n\n---\n\nsee:  \n  \n&nbsp;&nbsp;&nbsp;&nbsp;x\\_y"
+        "\n\n[OpenCL C specification](https://example.com)");
     EXPECT_EQ(markdown["range"]["start"]["character"], 2);
 
     const auto plain = value.toJson(false);
     EXPECT_EQ(plain["contents"]["kind"], "plaintext");
-    EXPECT_EQ(plain["contents"]["value"], "int f(void)\n\na * b\nsecond\n\nhttps://example.com");
+    EXPECT_EQ(plain["contents"]["value"], "int f(void)\n\na * b\nsecond\n\nsee:\n\n    x_y\n\nhttps://example.com");
 }

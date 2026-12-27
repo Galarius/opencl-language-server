@@ -642,7 +642,7 @@ TEST_F(LSPTest, OnHover_shouldRespondWithMarkdownForAClientThatSupportsIt)
     handler->OnInitialize(R"({"id": 1, "params": {"capabilities": {"textDocument":
         {"hover": {"contentFormat": ["markdown", "plaintext"]}}}}})"_json);
     handler->GetNextResponse();
-    EXPECT_CALL(*mockHover, GetHover).WillOnce(::testing::Return(ocls::Hover {"int x", "", "", {}}));
+    EXPECT_CALL(*mockHover, GetHover).WillOnce(::testing::Return(ocls::Hover {"int x", "", "", "", {}}));
 
     handler->OnHover(R"({"id": 2, "params": {"textDocument": {"uri": "file:///kernel.cl"},
         "position": {"line": 0, "character": 0}}})"_json);
