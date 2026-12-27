@@ -55,6 +55,10 @@ bool IsIdentifierChar(char c);
 // ASCII only
 std::string ToLower(std::string str);
 
+// The text of markdown as the specification table writes it: without escapes, emphasis,
+// code marks and the lines that only mark up a code block or a table
+std::string WithoutMarkdown(const std::string& text);
+
 // Whether the file is C++ for OpenCL, by its .clcpp extension in any case
 bool IsCXXKernel(const std::string& filePath);
 

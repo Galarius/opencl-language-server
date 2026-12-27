@@ -239,6 +239,7 @@ void DescribeFromSpecification(ocls::Hover &hover, const ocls::SpecEntry &entry)
 {
     hover.documentation = entry.description;
     hover.notes = entry.notes;
+    hover.isMarkdown = true;
     hover.reference = std::string(OPENCL_C_SPECIFICATION_URL) + "#" + std::string(entry.anchor);
 }
 
@@ -274,14 +275,22 @@ nlohmann::json Hover::toJson(bool markdownSupport) const
     {
         value = "```opencl\n" + signature + "\n```";
     }
+    // Comments are shown as they are written
+    const auto render = [this, markdownSupport](const std::string &text) {
+        if (isMarkdown)
+        {
+            return markdownSupport ? text : utils::WithoutMarkdown(text);
+        }
+        return markdownSupport ? EscapeMarkdown(text) : text;
+    };
     if (!documentation.empty())
     {
-        const auto text = markdownSupport ? EscapeMarkdown(documentation) : documentation;
+        const auto text = render(documentation);
         value += "\n\n" + text;
     }
     if (!notes.empty())
     {
-        const auto text = markdownSupport ? EscapeMarkdown(notes) : notes;
+        const auto text = render(notes);
         const std::string separator = markdownSupport ? "\n\n---\n\n" : "\n\n";
         value += separator + text;
     }

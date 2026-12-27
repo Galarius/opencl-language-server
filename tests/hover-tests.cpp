@@ -87,7 +87,7 @@ TEST_F(HoverTest, BuiltinOverload_shouldShowWhatTheSpecificationSays)
     ASSERT_TRUE(result);
     EXPECT_EQ(result->signature, "float4 fma(float4, float4, float4)");
     EXPECT_EQ(result->documentation, FindSpecEntry("fma")->description);
-    EXPECT_NE(result->notes.find("generic type name gentype"), std::string::npos);
+    EXPECT_NE(utils::WithoutMarkdown(result->notes).find("generic type name gentype"), std::string::npos);
     EXPECT_EQ(result->reference, SpecificationOf("fma"));
 }
 
@@ -484,4 +484,15 @@ TEST(HoverJsonTest, shouldFollowTheFormatThatTheClientSupports)
     const auto plain = value.toJson(false);
     EXPECT_EQ(plain["contents"]["kind"], "plaintext");
     EXPECT_EQ(plain["contents"]["value"], "int f(void)\n\na * b\nsecond\n\nsee:\n\n    x_y\n\nhttps://example.com");
+}
+
+TEST(HoverJsonTest, markdownOfTheSpecification_shouldNotBeEscaped)
+{
+    const Hover value {"int f(void)", "*a* and `b_c`", "d\\_e", "", {}, true};
+
+    const auto markdown = value.toJson(true);
+    EXPECT_EQ(markdown["contents"]["value"], "```opencl\nint f(void)\n```\n\n*a* and `b_c`\n\n---\n\nd\\_e");
+
+    const auto plain = value.toJson(false);
+    EXPECT_EQ(plain["contents"]["value"], "int f(void)\n\na and b_c\n\nd_e");
 }

@@ -128,6 +128,65 @@ std::string ToLower(std::string str)
     return str;
 }
 
+namespace {
+
+// A line of a paragraph or of a table, without the marks within it
+std::string WithoutInlineMarks(std::string_view line)
+{
+    std::string result;
+    bool isCode = false;
+    for (size_t i = 0; i < line.size(); ++i)
+    {
+        const char c = line[i];
+        const char next = i + 1 < line.size() ? line[i + 1] : '\0';
+        // Within code only the bar of a table is escaped
+        const bool isEscape = c == '\\' && (isCode ? next == '|' : next != '\0');
+        if (isEscape)
+        {
+            result += next;
+            ++i;
+        }
+        else if (c == '`')
+        {
+            isCode = !isCode;
+        }
+        else if (isCode || c != '*')
+        {
+            result += c;
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+std::string WithoutMarkdown(const std::string& text)
+{
+    std::string result;
+    std::istringstream stream(text);
+    std::string line;
+    bool isBlock = false;
+    while (std::getline(stream, line))
+    {
+        const bool isFence = line.rfind("```", 0) == 0;
+        const bool isSeparator = !isBlock && line.rfind("| --- |", 0) == 0;
+        isBlock = isFence ? !isBlock : isBlock;
+        if (isFence || isSeparator)
+        {
+            continue;
+        }
+        const bool isRow = !isBlock && line.size() > 3 && line.rfind("| ", 0) == 0 && EndsWith(line, " |");
+        const auto content = isRow ? line.substr(2, line.size() - 4) : line;
+        result += isBlock ? content : WithoutInlineMarks(content);
+        result += '\n';
+    }
+    if (!result.empty())
+    {
+        result.pop_back();
+    }
+    return result;
+}
+
 bool IsCXXKernel(const std::string& filePath)
 {
     return EndsWith(ToLower(filePath), ".clcpp");

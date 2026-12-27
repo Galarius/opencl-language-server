@@ -37,6 +37,9 @@ TABLE_ANNOUNCEMENTS = Regexp.union(
   /\AThe following built-in function calls .*\.\z/m
 )
 
+# Characters of the text that markdown would take as its own
+MARKDOWN_SPECIAL = /[\\`*_\[\]<>#|~]/.freeze
+
 # Stays between parentheses until the text is taken, and is removed there
 WORD_JOINER = "&#8288;"
 
@@ -90,8 +93,29 @@ def plain(html)
   text.gsub(/\{(\w+?)(_EXT)?\}/, '\1')
 end
 
+# Inline HTML as markdown: code and emphasis stay, anything else is escaped
+def markdown(html)
+  text = html.gsub(%r{<sup class="footnote.*?</sup>}m, "")
+  text.split(%r{(<code\b[^>]*>.*?</code>)}m).map do |part|
+    next "`#{plain(part)}`" if part.start_with?("<code")
+
+    # The marks must not be escaped with the text
+    marked = part.gsub(%r{</?strong\b[^>]*>}, "\u0002").gsub(%r{</?em\b[^>]*>}, "\u0001")
+    plain(marked).gsub(MARKDOWN_SPECIAL) { |c| "\\#{c}" }.gsub("\u0002", "**").gsub("\u0001", "*")
+  end.join
+end
+
 def paragraphs(html)
-  html.split(/\n\s*\n/).map { |part| plain(part).split.join(" ") }.reject(&:empty?)
+  html.split(/\n\s*\n/).map { |part| markdown(part).split.join(" ") }.reject(&:empty?)
+end
+
+def markdown_table(table)
+  rows = (table.rows.head + table.rows.body).map do |row|
+    cells = row.map { |cell| cell_description(cell).join(" ").split.join(" ").gsub(/(?<!\\)\|/) { "\\|" } }
+    "| #{cells.join(' | ')} |"
+  end
+  rows.insert(1, "|#{' --- |' * table.columns.size}")
+  rows.join("\n")
 end
 
 # Text of the blocks of a cell that is written as a document of its own
@@ -101,17 +125,16 @@ def block_paragraphs(block)
     block.blocks.empty? ? paragraphs(block.content) : block.blocks.flat_map { |b| block_paragraphs(b) }
   when :ulist, :olist
     block.items.flat_map do |item|
-      ["- #{plain(item.text).split.join(' ')}"] + item.blocks.flat_map { |b| block_paragraphs(b) }
+      ["- #{markdown(item.text).split.join(' ')}"] + item.blocks.flat_map { |b| block_paragraphs(b) }
     end
   when :dlist
     block.items.flat_map do |terms, item|
-      ["- #{terms.map { |term| plain(term.text) }.join(', ')}: #{plain(item&.text.to_s).split.join(' ')}"]
+      ["- #{terms.map { |term| markdown(term.text) }.join(', ')}: #{markdown(item&.text.to_s).split.join(' ')}"]
     end
   when :table
-    rows = block.rows.head + block.rows.body
-    [rows.map { |row| row.map { |cell| cell_description(cell).join(" ").split.join(" ") }.join(" | ") }.join("\n")]
+    [markdown_table(block)]
   when :listing, :literal
-    [plain(block.content)]
+    ["```opencl\n#{plain(block.content)}\n```"]
   else
     block.blocks.flat_map { |b| block_paragraphs(b) }
   end

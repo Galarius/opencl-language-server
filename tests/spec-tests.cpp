@@ -6,6 +6,7 @@
 #include "spec.hpp"
 #include "symbol.hpp"
 #include "translation.hpp"
+#include "utils.hpp"
 
 #include <gtest/gtest.h>
 #include <filesystem>
@@ -22,6 +23,12 @@ namespace {
 bool Contains(std::string_view text, std::string_view part)
 {
     return text.find(part) != std::string_view::npos;
+}
+
+// Whether markdown of the table reads so
+bool Says(std::string_view markdown, std::string_view part)
+{
+    return Contains(utils::WithoutMarkdown(std::string(markdown)), part);
 }
 
 // Extensions of vendors are not a part of the specification
@@ -113,7 +120,7 @@ TEST(SpecTest, Description_shouldKeepCodeListsAndTables)
     {
         const auto *entry = FindSpecEntry(name);
         ASSERT_NE(entry, nullptr) << name;
-        EXPECT_TRUE(Contains(entry->description, part)) << name << ": " << part;
+        EXPECT_TRUE(Says(entry->description, part)) << name << ": " << part;
     }
 }
 
@@ -132,16 +139,16 @@ TEST(SpecTest, Formulas_shouldKeepTheirParenthesesAndSubscripts)
 {
     const auto *copy = FindSpecEntry("async_work_group_copy_3D3D");
     ASSERT_NE(copy, nullptr);
-    EXPECT_TRUE(Contains(copy->description, "((num_elements_per_line * num_lines) * num_planes)"));
+    EXPECT_TRUE(Says(copy->description, "((num_elements_per_line * num_lines) * num_planes)"));
 
     const auto *linearId = FindSpecEntry("get_global_linear_id");
     ASSERT_NE(linearId, nullptr);
-    EXPECT_TRUE(Contains(linearId->description, "((get_global_id(2) - get_global_offset(2))"));
-    EXPECT_FALSE(Contains(linearId->description, "&#"));
+    EXPECT_TRUE(Says(linearId->description, "((get_global_id(2) - get_global_offset(2))"));
+    EXPECT_FALSE(Says(linearId->description, "&#"));
 
     const auto *logarithm = FindSpecEntry("log1p");
     ASSERT_NE(logarithm, nullptr);
-    EXPECT_TRUE(Contains(logarithm->description, "log_e(1.0 + x)"));
+    EXPECT_TRUE(Says(logarithm->description, "log_e(1.0 + x)"));
 }
 
 TEST(SpecTest, MergedEntry_shouldNotRepeatItself)
@@ -174,8 +181,8 @@ TEST(SpecTest, FunctionsOfAReferencePage_shouldShareItsNotes)
 
     ASSERT_NE(fma, nullptr);
     ASSERT_NE(cosine, nullptr);
-    EXPECT_TRUE(Contains(fma->notes, "The generic type name gentype indicates"));
-    EXPECT_FALSE(Contains(fma->notes, "Returns the correctly rounded"));
+    EXPECT_TRUE(Says(fma->notes, "The generic type name gentype indicates"));
+    EXPECT_FALSE(Says(fma->notes, "Returns the correctly rounded"));
     // Stored once
     EXPECT_EQ(fma->notes.data(), cosine->notes.data());
 
@@ -196,15 +203,15 @@ TEST(SpecTest, Notes_shouldBeThoseOfTheFunctionsTable)
     };
 
     // Functions that the pages do not name
-    EXPECT_TRUE(Contains(notes("clamp"), "gentype"));
-    EXPECT_TRUE(Contains(notes("printf"), "printf"));
+    EXPECT_TRUE(Says(notes("clamp"), "gentype"));
+    EXPECT_TRUE(Says(notes("printf"), "printf"));
     // About the functions of another table
-    EXPECT_FALSE(Contains(notes("get_global_id"), "cl_khr_subgroups"));
+    EXPECT_FALSE(Says(notes("get_global_id"), "cl_khr_subgroups"));
     // A page whose list of names is wrong
-    EXPECT_FALSE(Contains(notes("work_group_reduce_add"), "uniform_arithmetic"));
-    EXPECT_TRUE(Contains(notes("work_group_reduce_mul"), "uniform_arithmetic"));
+    EXPECT_FALSE(Says(notes("work_group_reduce_add"), "uniform_arithmetic"));
+    EXPECT_TRUE(Says(notes("work_group_reduce_mul"), "uniform_arithmetic"));
     // Sentences that are the same for every type
-    EXPECT_TRUE(Contains(
+    EXPECT_TRUE(Says(
         notes("fma"),
         "gentypef indicates that the function can take any of\n\n"
         "- float, float2, float3, float4, float8, or float16\n\n"
@@ -241,10 +248,10 @@ TEST(SpecTest, Notes_shouldNotAnnounceATableThatIsLeftOut)
 
     ASSERT_TRUE(workItem && subGroup && math);
     EXPECT_EQ(workItem->notes, "");
-    EXPECT_FALSE(Contains(math->notes, "table describes the list"));
+    EXPECT_FALSE(Says(math->notes, "table describes the list"));
     // A rule that mentions the table stays
-    EXPECT_TRUE(Contains(subGroup->notes, "requires support for the cl_khr_subgroups"));
-    EXPECT_FALSE(Contains(subGroup->notes, "The following table describes the list"));
+    EXPECT_TRUE(Says(subGroup->notes, "requires support for the cl_khr_subgroups"));
+    EXPECT_FALSE(Says(subGroup->notes, "The following table describes the list"));
 }
 
 TEST(SpecTest, TablesWithBoldHeadings_shouldBeRead)
@@ -254,7 +261,7 @@ TEST(SpecTest, TablesWithBoldHeadings_shouldBeRead)
     ASSERT_NE(entry, nullptr);
     EXPECT_TRUE(Contains(entry->prototypes, "int atom_add(volatile __global int *p, int val)"));
     EXPECT_TRUE(Contains(entry->prototypes, "long atom_add(volatile __global long *p, long val)"));
-    EXPECT_TRUE(Contains(entry->description, "Read the 64-bit value"));
+    EXPECT_TRUE(Says(entry->description, "Read the 64-bit value"));
 }
 
 TEST(SpecTest, PlusAtTheEndOfALine_shouldStayInAFormula)
@@ -262,7 +269,7 @@ TEST(SpecTest, PlusAtTheEndOfALine_shouldStayInAFormula)
     const auto *entry = FindSpecEntry("async_work_group_copy_3D3D");
 
     ASSERT_NE(entry, nullptr);
-    EXPECT_TRUE(Contains(entry->description, "from (src + (src_offset * num_bytes_per_element))"));
+    EXPECT_TRUE(Says(entry->description, "from (src + (src_offset * num_bytes_per_element))"));
 }
 
 TEST(SpecTest, FunctionOfATable_shouldHaveItsPrototypeAndDescription)
@@ -271,7 +278,7 @@ TEST(SpecTest, FunctionOfATable_shouldHaveItsPrototypeAndDescription)
 
     ASSERT_NE(entry, nullptr);
     EXPECT_EQ(entry->prototypes, "size_t get_global_id(uint dimindx)");
-    EXPECT_TRUE(Contains(entry->description, "unique global work-item ID"));
+    EXPECT_TRUE(Says(entry->description, "unique global work-item ID"));
     EXPECT_EQ(entry->anchor, "work-item-functions");
 }
 
@@ -314,10 +321,40 @@ TEST(SpecTest, Text_shouldHaveNoMarkupLeft)
     {
         const auto *entry = FindSpecEntry(name);
         ASSERT_NE(entry, nullptr) << name;
-        const std::string text = std::string(entry->prototypes) + std::string(entry->description);
-        for (const char *markup : {"<strong>", "<em>", "{global}", "{opencl_c", "&lt;", "**"})
+        const std::string description {entry->description};
+        const std::string text = std::string(entry->prototypes) + utils::WithoutMarkdown(description);
+        for (const char *markup : {"<strong>", "<em>", "<code>", "{global}", "{opencl_c", "&lt;", "&#"})
         {
             EXPECT_FALSE(Contains(text, markup)) << name << " " << markup;
         }
     }
+}
+
+TEST(SpecTest, Text_shouldKeepItsFormatting)
+{
+    const auto *fma = FindSpecEntry("fma");
+    const auto *atomic = FindSpecEntry("atomic_fetch_add");
+    const auto *reinterpreting = FindSpecEntry("as_type");
+
+    ASSERT_TRUE(fma && atomic && reinterpreting);
+    EXPECT_TRUE(Contains(fma->description, "the sum of *c* with"));
+    EXPECT_TRUE(Contains(atomic->description, "| **key** | **op** | **computation** |\n| --- | --- | --- |\n"));
+    // The bar of a cell must not end it
+    EXPECT_TRUE(Contains(atomic->description, "| `or` | **\\|** |"));
+    // Identifiers are not emphasis, but within code nothing is escaped
+    EXPECT_TRUE(Contains(atomic->description, "`atomic_intptr_t`"));
+    EXPECT_TRUE(Contains(atomic->description, "**atomic\\_fetch**"));
+    EXPECT_TRUE(Contains(reinterpreting->description, "```opencl\n"));
+}
+
+TEST(WithoutMarkdownTest, shouldLeaveWhatIsWritten)
+{
+    const std::string markdown = "*a* \\* **b\\_c** and `d*e_f`\n"
+                                 "| `or` | **\\|** |\n"
+                                 "| --- | --- |\n"
+                                 "```opencl\n"
+                                 "x = *p | \\n;\n"
+                                 "```";
+
+    EXPECT_EQ(utils::WithoutMarkdown(markdown), "a * b_c and d*e_f\nor | |\nx = *p | \\n;");
 }
