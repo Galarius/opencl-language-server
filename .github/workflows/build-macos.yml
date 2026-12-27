@@ -21,6 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          working-directory: spec
+          bundler-cache: true
+
       - name: Set up Python
         uses: actions/setup-python@v6
         with:

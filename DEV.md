@@ -7,6 +7,7 @@
 * Git
 * Cmake
 * Python3
+* Ruby 3 with Bundler
 * Build Tools
   * macOS: Command Line Tools
   * Linux: gcc, g++  
@@ -36,6 +37,19 @@ set CONAN_HOME=$(pwd)/.conan-home
 conan.exe profile detect
 ```
 
+## OpenCL C specification
+
+The server has a table of the built-in functions, which CMake generates from the sources of the specification in [OpenCL-Docs](https://github.com/KhronosGroup/OpenCL-Docs). The generator needs its gem once:
+
+```shell
+cd spec
+bundle install
+```
+
+Build packages with `./build.py conan-create`: the package is built from a copy of the sources, and the script tells it where the gem and the cached specification are.
+
+The newest patch release of the version that `OPENCL_SPEC_VERSION` names (`3.0` by default) is fetched into `.spec-cache`. Without network access, the cached one is used. To move to another version, change the default in `spec/CMakeLists.txt`. A test checks that every built-in of the headers has an entry, which is where a change in the layout of the specification would show.
+
 ## Building the project
 
 | | |
@@ -43,7 +57,7 @@ conan.exe profile detect
 | `./build.py conan-install` | Install dependencies and gathers licenses|
 | `./build.py configure` | Configure the project |
 | `./build.py` | Build the project |
-| `./build.py conan-create` | Create the package |
+| `./build.py conan-create` | Create the package and run smoke tests |
 | or | |
 | `./build.py all` | Perform all of the above commands |
 

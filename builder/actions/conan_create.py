@@ -32,4 +32,10 @@ class ConanCreateAction(Action):
         )
 
     def execute(self, args):
-        self.controller.create(args.host_profile, args.build_profile, args.cache_dir)
+        self.controller.create(
+            args.host_profile,
+            args.build_profile,
+            args.cache_dir,
+            Defaults.spec_cache_dir,
+            Defaults.bundle_path,
+        )

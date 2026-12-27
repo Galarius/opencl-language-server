@@ -39,3 +39,7 @@ CMakePresets.json
 
 ## Python
 .pyenv
+## OpenCL specification
+.spec-cache
+spec/vendor
+spec/Gemfile.lock

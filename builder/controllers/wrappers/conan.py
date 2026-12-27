@@ -22,9 +22,11 @@ class Conan(Wrapper):
             check=True,
         )
 
-    def create(self, host_profile, build_profile, cache_dir):
+    def create(self, host_profile, build_profile, cache_dir, spec_cache_dir, bundle_path):
         env = os.environ.copy()
         env["LIBCLANG_CACHE_DIR"] = cache_dir
+        env["SPEC_CACHE_DIR"] = spec_cache_dir
+        env["BUNDLE_PATH"] = bundle_path
         exec(
             [
                 self.executable,

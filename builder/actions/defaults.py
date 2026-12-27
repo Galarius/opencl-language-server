@@ -24,6 +24,8 @@ class Defaults(object):
     build_folder = ".build"
     current_architecture = map_uname_arch_to_conan_arch(machine)
     libclang_cache_dir = str((Path(__file__).parent.parent.parent / ".libclang-cache").resolve().as_posix())
+    spec_cache_dir = str((Path(__file__).parent.parent.parent / ".spec-cache").resolve().as_posix())
+    bundle_path = str((Path(__file__).parent.parent.parent / "spec" / "vendor" / "bundle").resolve().as_posix())
     default_host_profile = (
         f"profiles/{system}.{default_build_types.lower()}.{current_architecture}"
     )

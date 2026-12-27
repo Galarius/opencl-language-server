@@ -72,6 +72,7 @@ add_compile_definitions(OPENCL_C_SPECIFICATION_URL="${OPENCL_C_SPECIFICATION_URL
 
 add_subdirectory(libclang)
 add_subdirectory(res)
+add_subdirectory(spec)
 
 if(ENABLE_TESTING)
     find_package(GTest REQUIRED)
@@ -163,7 +164,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 endif()
 
 
-target_link_libraries(${PROJECT_NAME} ${conan_libs} libclang-imported embedded_resources)
+target_link_libraries(${PROJECT_NAME} ${conan_libs} libclang-imported embedded_resources spec_table)
 
 # Keep the built-in LLVM from clashing with the one that an OpenCL driver may load
 if(APPLE)

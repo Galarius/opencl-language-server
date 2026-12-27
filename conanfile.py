@@ -30,6 +30,10 @@ class OpenCLLanguageServerConanfile(ConanFile):
         "libclang/**",
         "src/**",
         "res/**",
+        "spec/CMakeLists.txt",
+        "spec/fetch.cmake",
+        "spec/generate.rb",
+        "spec/Gemfile",
         "CMakeLists.txt",
         "version",
         "LICENSE",
@@ -58,6 +62,9 @@ class OpenCLLanguageServerConanfile(ConanFile):
         libclang_cache_dir = os.environ.get("LIBCLANG_CACHE_DIR")
         if libclang_cache_dir:
             tc.cache_variables["LIBCLANG_CACHE_DIR"] = libclang_cache_dir
+        spec_cache_dir = os.environ.get("SPEC_CACHE_DIR")
+        if spec_cache_dir:
+            tc.cache_variables["SPEC_CACHE_DIR"] = spec_cache_dir
         tc.generate()
 
     def build(self):
