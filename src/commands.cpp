@@ -206,7 +206,7 @@ int CompletionSubCommand::Execute()
             nlohmann::json completionItems = nlohmann::json::array();
             for (const auto& item : completions)
             {
-                completionItems.emplace_back(item.toJson());
+                completionItems.emplace_back(item.toJson(false));
             }
             std::cout << completionItems.dump(4) << std::endl;
         }
@@ -255,7 +255,7 @@ int CompletionSubCommand::Execute()
                 tagsStr += "]";
 
                 std::cout << index++ << ", " << item.label << ", " << item.detail << ", " << item.insertText << ", "
-                          << utils::FormatBool(item.isSnippet) << ", " << item.documentation << ", "
+                          << utils::FormatBool(item.isSnippet) << ", " << item.toJsonDocumentation(false).get<std::string>() << ", "
                           << static_cast<unsigned>(item.itemKind) << ", " << item.sortText << ", "
                           << utils::FormatBool(item.deprecated) << ", " << commitCharsStr << ", " << tagsStr << ", "
                           << utils::FormatBool(item.preselect) << std::endl;

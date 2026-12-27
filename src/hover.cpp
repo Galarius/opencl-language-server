@@ -240,7 +240,7 @@ void DescribeFromSpecification(ocls::Hover &hover, const ocls::SpecEntry &entry)
     hover.documentation = entry.description;
     hover.notes = entry.notes;
     hover.isMarkdown = true;
-    hover.reference = std::string(OPENCL_C_SPECIFICATION_URL) + "#" + std::string(entry.anchor);
+    hover.reference = ocls::SpecificationUrl(entry.anchor);
 }
 
 // What the specification says about a built-in, and otherwise what its declaration says
@@ -296,8 +296,7 @@ nlohmann::json Hover::toJson(bool markdownSupport) const
     }
     if (!reference.empty())
     {
-        const auto link = markdownSupport ? "[OpenCL C specification](" + reference + ")" : reference;
-        value += "\n\n" + link;
+        value += "\n\n" + SpecificationLink(reference, markdownSupport);
     }
     const std::string kind = markdownSupport ? "markdown" : "plaintext";
     const nlohmann::json contents = {{"kind", kind}, {"value", value}};

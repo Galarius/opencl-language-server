@@ -8,6 +8,7 @@
 #pragma once
 
 #include "utils.hpp"
+#include "symbol.hpp"
 #include "translation.hpp"
 
 #include <clinfo.hpp>
@@ -85,6 +86,7 @@ struct CompletionResult
     std::vector<std::string> commitCharacters; // characters that auto-commit
     std::vector<unsigned> tags;                // LSP tags: 1=Deprecated, 2=Uncomplete
     bool preselect = false;                    // preselect this item
+    std::string reference {};                  // a link to the specification, if documentation is from it
 
     std::string makeKey() const
     {
@@ -108,11 +110,27 @@ struct CompletionResult
             {"data", {{"index", index}}}};
     }
 
-    nlohmann::json toJson() const
+    // Documentation from the specification is markdown, a comment is as it is written
+    nlohmann::json toJsonDocumentation(bool markdownSupport) const
+    {
+        if (reference.empty())
+        {
+            return documentation;
+        }
+        const auto text = markdownSupport ? documentation : utils::WithoutMarkdown(documentation);
+        const auto value = text + "\n\n" + SpecificationLink(reference, markdownSupport);
+        if (!markdownSupport)
+        {
+            return value;
+        }
+        return {{"kind", "markdown"}, {"value", value}};
+    }
+
+    nlohmann::json toJson(bool markdownSupport) const
     {
         // Return full completion item for resolution
         auto json = toJsonIncomplete();
-        json["documentation"] = documentation;
+        json["documentation"] = toJsonDocumentation(markdownSupport);
         json["insertText"] = insertText;
         json["insertTextFormat"] = isSnippet ? InsertTextFormat::snippet : InsertTextFormat::plainText;
         json["deprecated"] = deprecated;

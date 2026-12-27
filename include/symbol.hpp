@@ -10,6 +10,7 @@
 #include <clang-c/Index.h>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace ocls {
@@ -39,6 +40,16 @@ bool IsMadeByCompiler(CXCursor cursor);
  Declared by the compiler itself or by one of its headers
  */
 bool IsBuiltin(CXCursor cursor);
+
+/**
+ The section of the specification about a built-in
+ */
+std::string SpecificationUrl(std::string_view anchor);
+
+/**
+ A link to it, for a client with or without markdown
+ */
+std::string SpecificationLink(const std::string &url, bool markdownSupport);
 
 /**
  A signature without the default address space, which libclang spells out.

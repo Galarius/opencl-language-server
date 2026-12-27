@@ -245,6 +245,16 @@ bool IsBuiltin(CXCursor cursor)
     return resources::get_headers().count(name) > 0;
 }
 
+std::string SpecificationUrl(std::string_view anchor)
+{
+    return std::string(OPENCL_C_SPECIFICATION_URL) + "#" + std::string(anchor);
+}
+
+std::string SpecificationLink(const std::string &url, bool markdownSupport)
+{
+    return markdownSupport ? "[OpenCL C specification](" + url + ")" : url;
+}
+
 std::string WithoutPrivate(std::string signature)
 {
     constexpr std::string_view qualifier = "__private";

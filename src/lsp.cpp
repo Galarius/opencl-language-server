@@ -71,6 +71,7 @@ struct Capabilities
     bool hasTypeDefinitionLinkSupport = false;
     bool hasDeclarationLinkSupport = false;
     bool hasMarkdownHoverSupport = false;
+    bool hasMarkdownCompletionSupport = false;
 };
 
 class LSPServer final
@@ -256,12 +257,13 @@ void LSPServerEventsHandler::OnInitialize(const json &data)
     auto hasTypeDefinitionLinkSupport = GetNestedValue(data, {"params", "capabilities", "textDocument", "typeDefinition", "linkSupport"});
     auto hasDeclarationLinkSupport = GetNestedValue(data, {"params", "capabilities", "textDocument", "declaration", "linkSupport"});
 
-    auto hoverFormats = GetNestedValue(data, {"params", "capabilities", "textDocument", "hover", "contentFormat"});
-    if (hoverFormats)
-    {
-        m_capabilities.hasMarkdownHoverSupport =
-            std::find(hoverFormats->begin(), hoverFormats->end(), "markdown") != hoverFormats->end();
-    }
+    const auto hasMarkdown = [](const auto &formats) {
+        return formats && std::find(formats->begin(), formats->end(), "markdown") != formats->end();
+    };
+    m_capabilities.hasMarkdownHoverSupport =
+        hasMarkdown(GetNestedValue(data, {"params", "capabilities", "textDocument", "hover", "contentFormat"}));
+    m_capabilities.hasMarkdownCompletionSupport = hasMarkdown(GetNestedValue(
+        data, {"params", "capabilities", "textDocument", "completion", "completionItem", "documentationFormat"}));
 
     if (hasDefinitionLinkSupport)
     {
@@ -515,7 +517,7 @@ void LSPServerEventsHandler::ResolveCompletion(const json &data)
             if (it != m_completionCache.end())
             {
                 // Return full completion item with all details
-                m_outQueue.push({{"id", data["id"]}, {"result", it->second.toJson()}});
+                m_outQueue.push({{"id", data["id"]}, {"result", it->second.toJson(m_capabilities.hasMarkdownCompletionSupport)}});
                 return;
             }
         }

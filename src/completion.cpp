@@ -7,6 +7,7 @@
 
 #include "completion.hpp"
 #include "symbol.hpp"
+#include "spec.hpp"
 #include "location.hpp"
 #include "log.hpp"
 
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -270,6 +272,103 @@ bool shouldPreselect(unsigned priority)
     return priority <= 5;
 }
 
+// Functions and macros of the source that have the name of a built-in. A completion item
+// has no cursor, so it is recognized as one of them by its name and signature.
+class UserDeclarations
+{
+public:
+    explicit UserDeclarations(CXTranslationUnit tu) : m_tu {tu} {}
+
+    bool Contains(const std::string &name, const std::string &detail)
+    {
+        if (!m_isFilled)
+        {
+            m_isFilled = true;
+            clang_visitChildren(clang_getTranslationUnitCursor(m_tu), Visit, this);
+        }
+        return m_keys.count(MakeKey(name, detail)) > 0;
+    }
+
+private:
+    static std::string MakeKey(const std::string &name, const std::string &detail)
+    {
+        return name + '\n' + detail;
+    }
+
+    // What is declared in these is completed by its name alone
+    static bool IsTransparent(CXCursor cursor)
+    {
+        const auto kind = clang_getCursorKind(cursor);
+        const bool isAnonymousNamespace = kind == CXCursor_Namespace && clang_Cursor_isAnonymous(cursor);
+        return kind == CXCursor_LinkageSpec || isAnonymousNamespace;
+    }
+
+    static CXChildVisitResult Visit(CXCursor cursor, CXCursor /*parent*/, CXClientData clientData)
+    {
+        if (IsTransparent(cursor))
+        {
+            return CXChildVisit_Recurse;
+        }
+        static_cast<UserDeclarations *>(clientData)->Add(cursor);
+        return CXChildVisit_Continue;
+    }
+
+    void Add(CXCursor cursor)
+    {
+        const auto kind = clang_getCursorKind(cursor);
+        if (kind != CXCursor_FunctionDecl && kind != CXCursor_MacroDefinition)
+        {
+            return;
+        }
+        const auto name = ocls::ToString(clang_getCursorSpelling(cursor));
+        if (!ocls::FindSpecEntry(name) || IsInBuiltinFile(cursor))
+        {
+            return;
+        }
+        const auto detail = getCompletionDetail(clang_getCursorCompletionString(cursor));
+        m_keys.insert(MakeKey(name, ocls::WithoutPrivate(detail)));
+    }
+
+    // There are thousands of built-ins in a few files, so a file is asked about once
+    bool IsInBuiltinFile(CXCursor cursor)
+    {
+        CXFile file = nullptr;
+        clang_getSpellingLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
+        const auto known = m_builtinFiles.find(file);
+        if (known != m_builtinFiles.end())
+        {
+            return known->second;
+        }
+        const bool isBuiltin = ocls::IsBuiltin(cursor);
+        m_builtinFiles.emplace(file, isBuiltin);
+        return isBuiltin;
+    }
+
+    CXTranslationUnit m_tu;
+    bool m_isFilled = false;
+    std::unordered_set<std::string> m_keys;
+    std::unordered_map<CXFile, bool> m_builtinFiles;
+};
+
+// The entry about a built-in function or macro, or nullptr
+const ocls::SpecEntry *FindBuiltinEntry(
+    const CXCompletionResult &result,
+    const std::string &name,
+    const std::string &detail,
+    UserDeclarations &userDeclarations)
+{
+    const bool isFunction = result.CursorKind == CXCursor_FunctionDecl;
+    const bool isMacro = result.CursorKind == CXCursor_MacroDefinition;
+    // A function of a namespace or a class is the user's, whatever its name
+    const bool isGlobal = ocls::ToString(clang_getCompletionParent(result.CompletionString, nullptr)).empty();
+    if (!(isFunction || isMacro) || !isGlobal)
+    {
+        return nullptr;
+    }
+    const ocls::SpecEntry *entry = ocls::FindSpecEntry(name);
+    return entry && !userDeclarations.Contains(name, detail) ? entry : nullptr;
+}
+
 } // namespace
 
 namespace ocls {
@@ -286,7 +385,10 @@ public:
 
 private:
     std::vector<CompletionResult> FilterCompletions(
-        CXCodeCompleteResults *compResults, const std::string &prefix, BuiltinComments &comments);
+        CXCodeCompleteResults *compResults,
+        const std::string &prefix,
+        BuiltinComments &comments,
+        UserDeclarations &userDeclarations);
 
     std::optional<std::string> GetPrefix(
         const CXTranslationUnit &translationUnit,
@@ -365,7 +467,10 @@ std::optional<std::string> Completion::GetPrefix(
 }
 
 std::vector<CompletionResult> Completion::FilterCompletions(
-    CXCodeCompleteResults *compResults, const std::string &prefix, BuiltinComments &comments)
+    CXCodeCompleteResults *compResults,
+    const std::string &prefix,
+    BuiltinComments &comments,
+    UserDeclarations &userDeclarations)
 {
     std::vector<CompletionResult> completions;
     for (auto i = 0U; i < compResults->NumResults; ++i)
@@ -412,13 +517,24 @@ std::vector<CompletionResult> Completion::FilterCompletions(
             bool isSnippet;
             std::string detail = WithoutPrivate(getCompletionDetail(compString));
             std::string insertText = WithoutPrivate(getCompletionInsertText(compString, isSnippet));
-            std::string documentation = getBriefComment(compString);
             CompletionItemKind itemKind = mapCursorKindToCompletionKind(result.CursorKind);
-            // A function of a namespace or a class is the user's, whatever its name
-            if (documentation.empty() && itemKind == CompletionItemKind::function &&
-                ToString(clang_getCompletionParent(compString, nullptr)).empty())
+            std::string documentation;
+            std::string reference;
+            const SpecEntry *entry = FindBuiltinEntry(result, label, detail, userDeclarations);
+            if (entry)
             {
-                documentation = comments.Find(label);
+                documentation = entry->description;
+                reference = SpecificationUrl(entry->anchor);
+            }
+            else
+            {
+                documentation = getBriefComment(compString);
+                // A function of a namespace or a class is the user's, whatever its name
+                if (documentation.empty() && itemKind == CompletionItemKind::function &&
+                    ToString(clang_getCompletionParent(compString, nullptr)).empty())
+                {
+                    documentation = comments.Find(label);
+                }
             }
             std::string sortText = getSortText(priority);
             std::vector<std::string> commitChars = getCommitCharacters(itemKind);
@@ -452,7 +568,8 @@ std::vector<CompletionResult> Completion::FilterCompletions(
                     isDeprecated,
                     commitChars,
                     itemTags,
-                    preselect});
+                    preselect,
+                    reference});
 
             // Stop after the first match.
             break;
@@ -520,7 +637,8 @@ std::vector<CompletionResult> Completion::GetCompletions(
 
         logger()->trace("Completions: {}", compResults->NumResults);
         BuiltinComments comments(translationUnit);
-        completions = FilterCompletions(compResults, *prefix, comments);
+        UserDeclarations userDeclarations(translationUnit);
+        completions = FilterCompletions(compResults, *prefix, comments, userDeclarations);
     } while (false);
 
     clang_disposeCodeCompleteResults(compResults);
