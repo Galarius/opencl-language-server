@@ -90,6 +90,10 @@ jobs:
           lipo -archs .build-universal/opencl-language-server
           file .build-universal/opencl-language-server
 
+          cp .conan-x86_64/THIRD_PARTY_LICENSES.txt .build-x86_64/
+          cp .conan-armv8/THIRD_PARTY_LICENSES.txt .build-armv8/
+          cp .conan-armv8/THIRD_PARTY_LICENSES.txt .build-universal/
+
       - name: Archive dSYMs
         run: |
           tar -czvf opencl-language-server-darwin-x86_64.dSYM.tar.gz -C .build-x86_64 opencl-language-server.dSYM
@@ -117,8 +121,11 @@ jobs:
           name: opencl-language-server-macos-unsigned
           path: |
             .build-x86_64/opencl-language-server
+            .build-x86_64/THIRD_PARTY_LICENSES.txt
             .build-armv8/opencl-language-server
+            .build-armv8/THIRD_PARTY_LICENSES.txt
             .build-universal/opencl-language-server
+            .build-universal/THIRD_PARTY_LICENSES.txt
           retention-days: 1
 
   sign:
@@ -201,13 +208,13 @@ jobs:
       - name: Archive Artifact
         run: | 
           cd ${{github.workspace}}/.build-x86_64/
-          tar -czvf opencl-language-server-darwin-x86_64.tar.gz opencl-language-server
+          tar -czvf opencl-language-server-darwin-x86_64.tar.gz opencl-language-server THIRD_PARTY_LICENSES.txt
           
           cd ${{github.workspace}}/.build-armv8/
-          tar -czvf opencl-language-server-darwin-arm64.tar.gz opencl-language-server
+          tar -czvf opencl-language-server-darwin-arm64.tar.gz opencl-language-server THIRD_PARTY_LICENSES.txt
           
           cd ${{github.workspace}}/.build-universal/
-          tar -czvf opencl-language-server-darwin-universal.tar.gz opencl-language-server
+          tar -czvf opencl-language-server-darwin-universal.tar.gz opencl-language-server THIRD_PARTY_LICENSES.txt
 
       - name: Upload artifact (x86_64)
         uses: actions/upload-artifact@v7

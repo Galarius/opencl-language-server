@@ -67,13 +67,15 @@ jobs:
         if: "!contains(matrix.os, 'arm')"
         run: |
           cd ${{github.workspace}}/.build/Release
-          7z a -tzip opencl-language-server-win32-x86_64.zip opencl-language-server.exe
+          cp ${{github.workspace}}/.conan-install/THIRD_PARTY_LICENSES.txt .
+          7z a -tzip opencl-language-server-win32-x86_64.zip opencl-language-server.exe THIRD_PARTY_LICENSES.txt
 
       - name: Archive artifact (arm64)
         if: "contains(matrix.os, 'arm')"
         run: |
           cd ${{github.workspace}}/.build/Release
-          7z a -tzip opencl-language-server-win32-arm64.zip opencl-language-server.exe
+          cp ${{github.workspace}}/.conan-install/THIRD_PARTY_LICENSES.txt .
+          7z a -tzip opencl-language-server-win32-arm64.zip opencl-language-server.exe THIRD_PARTY_LICENSES.txt
 
       - name: Upload artifact (x86_64)
         if: "!contains(matrix.os, 'arm')"

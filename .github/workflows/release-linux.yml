@@ -85,13 +85,15 @@ jobs:
         if: "!contains(matrix.os, 'arm')"
         run: |
           cd ${{github.workspace}}/.build-x86_64/
-          tar -czvf opencl-language-server-linux-x86_64.tar.gz opencl-language-server
+          cp ../.conan-x86_64/THIRD_PARTY_LICENSES.txt .
+          tar -czvf opencl-language-server-linux-x86_64.tar.gz opencl-language-server THIRD_PARTY_LICENSES.txt
 
       - name: Archive artifact (arm64)
         if: "contains(matrix.os, 'arm')"
         run: |
           cd ${{github.workspace}}/.build-armv8/
-          tar -czvf opencl-language-server-linux-arm64.tar.gz opencl-language-server
+          cp ../.conan-armv8/THIRD_PARTY_LICENSES.txt .
+          tar -czvf opencl-language-server-linux-arm64.tar.gz opencl-language-server THIRD_PARTY_LICENSES.txt
 
       - name: Upload artifact (x86_64)
         if: "!contains(matrix.os, 'arm')"
