@@ -49,6 +49,9 @@ void Trim(std::string& s);
 
 bool EndsWith(const std::string& str, const std::string& suffix);
 
+// Whether a C identifier may consist of it, ASCII only
+bool IsIdentifierChar(char c);
+
 // ASCII only
 std::string ToLower(std::string str);
 

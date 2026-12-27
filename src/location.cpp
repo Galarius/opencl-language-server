@@ -6,6 +6,7 @@
 //
 
 #include "location.hpp"
+#include "symbol.hpp"
 
 #include <filesystem>
 
@@ -66,20 +67,12 @@ std::optional<Location> MakeLocation(CXCursor cursor)
         return std::nullopt;
     }
 
-    CXString fileNameStr = clang_getFileName(file);
-    const char *fileNameC = clang_getCString(fileNameStr);
-    if (!fileNameC)
+    const std::string filePath = ToString(clang_getFileName(file));
+    if (filePath.empty())
     {
-        clang_disposeString(fileNameStr);
         return std::nullopt;
     }
-    std::string filePath = fileNameC;
-    clang_disposeString(fileNameStr);
-
-    CXString spelling = clang_getCursorSpelling(cursor);
-    const char *spellingCStr = clang_getCString(spelling);
-    const size_t nameLength = spellingCStr ? utils::GetUTF16Length(spellingCStr) : 0;
-    clang_disposeString(spelling);
+    const size_t nameLength = utils::GetUTF16Length(ToString(clang_getCursorSpelling(cursor)));
 
     CXTranslationUnit tu = clang_Cursor_getTranslationUnit(cursor);
     Location loc;

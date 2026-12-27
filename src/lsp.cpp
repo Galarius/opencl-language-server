@@ -70,6 +70,7 @@ struct Capabilities
     bool hasDefinitionLinkSupport = false;
     bool hasTypeDefinitionLinkSupport = false;
     bool hasDeclarationLinkSupport = false;
+    bool hasMarkdownHoverSupport = false;
 };
 
 class LSPServer final
@@ -119,6 +120,7 @@ public:
         std::shared_ptr<IDefinition> definition,
         std::shared_ptr<ITypeDefinition> typeDefinition,
         std::shared_ptr<IDeclaration> declaration,
+        std::shared_ptr<IHover> hover,
         std::shared_ptr<IFormatter> formatter,
         std::shared_ptr<utils::IGenerator> generator,
         std::shared_ptr<utils::IExitHandler> exitHandler)
@@ -129,6 +131,7 @@ public:
         , m_definition {std::move(definition)}
         , m_typeDefinition {std::move(typeDefinition)}
         , m_declaration {std::move(declaration)}
+        , m_hover {std::move(hover)}
         , m_formatter {std::move(formatter)}
         , m_generator {std::move(generator)}
         , m_exitHandler {std::move(exitHandler)}
@@ -136,6 +139,7 @@ public:
 
     void BuildDiagnosticsRespond(const std::string &uri, const std::string &filePath, const std::string &content);
     nlohmann::json BuildDefinitionRespond(const json &data, bool typeDefinition);
+    nlohmann::json BuildHoverRespond(const json &data);
     nlohmann::json BuildDeclarationRespond(const json &data);
     void BuildCompletionRespond(const json &data);
     void ResolveCompletion(const json &data);
@@ -149,6 +153,7 @@ public:
     void OnTextClose(const json &data);
     void OnDefinition(const json &data);
     void OnTypeDefinition(const json &data);
+    void OnHover(const json &data);
     void OnDeclaration(const json &data);
     void OnFormatting(const json &data);
     void OnCompletion(const json &data);
@@ -171,6 +176,7 @@ private:
     std::shared_ptr<IDefinition> m_definition;
     std::shared_ptr<ITypeDefinition> m_typeDefinition;
     std::shared_ptr<IDeclaration> m_declaration;
+    std::shared_ptr<IHover> m_hover;
     std::shared_ptr<IFormatter> m_formatter;
     std::shared_ptr<utils::IGenerator> m_generator;
     std::shared_ptr<utils::IExitHandler> m_exitHandler;
@@ -250,6 +256,13 @@ void LSPServerEventsHandler::OnInitialize(const json &data)
     auto hasTypeDefinitionLinkSupport = GetNestedValue(data, {"params", "capabilities", "textDocument", "typeDefinition", "linkSupport"});
     auto hasDeclarationLinkSupport = GetNestedValue(data, {"params", "capabilities", "textDocument", "declaration", "linkSupport"});
 
+    auto hoverFormats = GetNestedValue(data, {"params", "capabilities", "textDocument", "hover", "contentFormat"});
+    if (hoverFormats)
+    {
+        m_capabilities.hasMarkdownHoverSupport =
+            std::find(hoverFormats->begin(), hoverFormats->end(), "markdown") != hoverFormats->end();
+    }
+
     if (hasDefinitionLinkSupport)
     {
         m_capabilities.hasDefinitionLinkSupport = hasDefinitionLinkSupport->get<bool>();
@@ -315,6 +328,7 @@ void LSPServerEventsHandler::OnInitialize(const json &data)
          {"definitionProvider", true},
          {"typeDefinitionProvider", true},
          {"declarationProvider", true},
+         {"hoverProvider", true},
          {"documentFormattingProvider", true},
          {"documentRangeFormattingProvider", true}
     };
@@ -411,6 +425,23 @@ nlohmann::json LSPServerEventsHandler::BuildDefinitionRespond(const json &data, 
         }
     }
     return result;
+}
+
+nlohmann::json LSPServerEventsHandler::BuildHoverRespond(const json &data)
+{
+    auto uri = GetNestedValue(data, {"params", "textDocument", "uri"});
+    auto character = GetNestedValue(data, {"params", "position", "character"});
+    auto line = GetNestedValue(data, {"params", "position", "line"});
+    if (uri && character && line)
+    {
+        const auto filePath = utils::UriToFilePath(*uri);
+        const utils::Position position {line->get<size_t>(), character->get<size_t>()};
+        if (const auto hover = m_hover->GetHover(filePath, position))
+        {
+            return hover->toJson(m_capabilities.hasMarkdownHoverSupport);
+        }
+    }
+    return nullptr;
 }
 
 nlohmann::json LSPServerEventsHandler::BuildDeclarationRespond(const json &data)
@@ -578,6 +609,22 @@ void LSPServerEventsHandler::OnTypeDefinition(const json &data)
     catch (std::exception &err)
     {
         auto msg = std::string("Failed to get definition: ") + err.what();
+        logger()->error(msg);
+        WriteErrorResponse(data, msg);
+    }
+}
+
+void LSPServerEventsHandler::OnHover(const json &data)
+{
+    logger()->trace("Received 'hover' message");
+    try
+    {
+        nlohmann::json result = BuildHoverRespond(data);
+        m_outQueue.push({{"id", data["id"]}, {"result", result}});
+    }
+    catch (std::exception &err)
+    {
+        auto msg = std::string("Failed to get hover: ") + err.what();
         logger()->error(msg);
         WriteErrorResponse(data, msg);
     }
@@ -809,6 +856,10 @@ int LSPServer::Run()
     {
         self->m_handler->OnDefinition(request);
     });
+    m_jrpc->RegisterMethodCallback("textDocument/hover", [self](const json &request)
+    {
+        self->m_handler->OnHover(request);
+    });
     m_jrpc->RegisterMethodCallback("textDocument/typeDefinition", [self](const json &request)
     {
         self->m_handler->OnTypeDefinition(request);
@@ -897,11 +948,12 @@ std::shared_ptr<ILSPServerEventsHandler> CreateLSPEventsHandler(
     std::shared_ptr<IDefinition> definition,
     std::shared_ptr<ITypeDefinition> typeDefinition,
     std::shared_ptr<IDeclaration> declaration,
+    std::shared_ptr<IHover> hover,
     std::shared_ptr<IFormatter> formatter,
     std::shared_ptr<utils::IGenerator> generator,
     std::shared_ptr<utils::IExitHandler> exitHandler)
 {
-    return std::make_shared<LSPServerEventsHandler>(std::move(jrpc), std::move(store), std::move(diagnostics), std::move(completion), std::move(definition), std::move(typeDefinition), std::move(declaration), std::move(formatter), std::move(generator), std::move(exitHandler));
+    return std::make_shared<LSPServerEventsHandler>(std::move(jrpc), std::move(store), std::move(diagnostics), std::move(completion), std::move(definition), std::move(typeDefinition), std::move(declaration), std::move(hover), std::move(formatter), std::move(generator), std::move(exitHandler));
 }
 
 std::shared_ptr<ILSPServer> CreateLSPServer(
@@ -918,6 +970,7 @@ std::shared_ptr<ILSPServer> CreateLSPServer(
     std::shared_ptr<IDefinition> definition,
     std::shared_ptr<ITypeDefinition> typeDefinition,
     std::shared_ptr<IDeclaration> declaration,
+    std::shared_ptr<IHover> hover,
     std::shared_ptr<IFormatter> formatter)
 {
     auto generator = utils::CreateDefaultGenerator();
@@ -930,6 +983,7 @@ std::shared_ptr<ILSPServer> CreateLSPServer(
         std::move(definition),
         std::move(typeDefinition),
         std::move(declaration),
+        std::move(hover),
         std::move(formatter),
         std::move(generator),
         std::move(exitHandler)

@@ -191,6 +191,16 @@ class TestPackageConan(ConanFile):
         assert definitions[0]["targetSelectionRange"]["end"]["line"] == 23
         assert definitions[0]["targetSelectionRange"]["end"]["character"] == 14
  
+        # hover
+        hover = self._run_json(
+            f'{opencl_ls} hover -k "{kernel_path}" --json --cl-std cl1.2 --line 8 --column 8'
+        )
+        assert hover["contents"]["kind"] == "markdown"
+        assert "int getChannel(uint rgb, int channel)" in hover["contents"]["value"]
+        assert "Gets the value of a specific color channel" in hover["contents"]["value"]
+        assert hover["range"]["start"] == {"line": 7, "character": 4}
+        assert hover["range"]["end"] == {"line": 7, "character": 14}
+
         # type definitions
         type_definitions = self._run_json(
             f'{opencl_ls} typedef -k "{kernel_path}" --json --cl-std cl1.2 --line 48 --column 14'

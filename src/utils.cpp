@@ -7,6 +7,7 @@
 
 #include "utils.hpp"
 
+#include <cctype>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -103,6 +104,11 @@ std::vector<std::string> SplitString(const std::string& str, const std::string& 
         result.push_back(iter->str());
     }
     return result;
+}
+
+bool IsIdentifierChar(char c)
+{
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
 
 void Trim(std::string& s)

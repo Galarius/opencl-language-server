@@ -15,7 +15,6 @@
 #include <llvm/ADT/SmallString.h>
 #include <llvm/Support/Path.h>
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -363,9 +362,7 @@ namespace {
 // Extension and feature names end up in command-line options
 bool IsMacroName(const std::string &name)
 {
-    return !name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) {
-        return std::isalnum(c) || c == '_';
-    });
+    return !name.empty() && std::all_of(name.begin(), name.end(), ocls::utils::IsIdentifierChar);
 }
 
 void AppendDeviceOptions(

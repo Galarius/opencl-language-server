@@ -11,6 +11,8 @@ set(sources
     completion.cpp
     definition.cpp
     typedef.cpp
+    hover.cpp
+    symbol.cpp
     declaration.cpp
     translation.cpp
     formatting.cpp
@@ -29,6 +31,7 @@ set(test_sources
     definition-tests.cpp
     declaration-tests.cpp
     typedef-tests.cpp
+    hover-tests.cpp
     lsp-event-handler-tests.cpp
     utils-tests.cpp
     formatting-tests.cpp

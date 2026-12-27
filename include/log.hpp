@@ -22,6 +22,7 @@ struct LogName
     static std::string completion;
     static std::string definition;
     static std::string typeDefinition;
+    static std::string hover;
     static std::string declaration;
     static std::string formatting;
     static std::string jrpc;

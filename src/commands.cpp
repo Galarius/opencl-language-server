@@ -12,6 +12,7 @@
 #include "log.hpp"
 #include "utils.hpp"
 #include "definition.hpp"
+#include "hover.hpp"
 #include "typedef.hpp"
 #include "declaration.hpp"
 #include "formatting.hpp"
@@ -375,12 +376,10 @@ int FormattingSubCommand::Execute()
     return EXIT_SUCCESS;
 }
 
-// LocationSubCommand
+// PositionSubCommand
 
-LocationSubCommand::LocationSubCommand(
-    CLI::App& app, std::string name, std::string description, LocationResolverFactory resolverFactory)
+PositionSubCommand::PositionSubCommand(CLI::App& app, std::string name, std::string description)
     : SubCommand(app, std::move(name), std::move(description))
-    , m_resolverFactory {std::move(resolverFactory)}
 {
     cmd->add_flag("-j,--json", json, "Print diagnostics in JSON format");
     cmd->add_option("-k,--kernel", kernel, "Path to a kernel file")->required(true);
@@ -400,7 +399,7 @@ LocationSubCommand::LocationSubCommand(
        ->capture_default_str();
 }
 
-int LocationSubCommand::Execute()
+int PositionSubCommand::Execute()
 {
     try
     {
@@ -408,7 +407,6 @@ int LocationSubCommand::Execute()
         auto store = CreateTranslationUnitStore();
         store->SaveHeaders();
         store->SetTranslationOptions({options, options});
-        auto resolve = m_resolverFactory(store);
 
         if (!fs::exists(kernel))
         {
@@ -422,22 +420,8 @@ int LocationSubCommand::Execute()
             return EXIT_FAILURE;
         }
         store->OnFileOpen(kernel, *content);
-        auto locations = resolve(kernel, {line - 1, column - 1});
+        Resolve(store, kernel, {line - 1, column - 1});
         store->OnFileClose(kernel);
-
-        if (json)
-        {
-            nlohmann::json locationItems = nlohmann::json::array();
-            for (const auto& item : locations)
-            {
-                locationItems.emplace_back(item.toJson(true));
-            }
-            std::cout << locationItems.dump(4) << std::endl;
-        }
-        else
-        {
-            PrintTable(locations);
-        }
     }
     catch (std::exception& err)
     {
@@ -446,6 +430,54 @@ int LocationSubCommand::Execute()
     }
 
     return EXIT_SUCCESS;
+}
+
+// LocationSubCommand
+
+LocationSubCommand::LocationSubCommand(
+    CLI::App& app, std::string name, std::string description, LocationResolverFactory resolverFactory)
+    : PositionSubCommand(app, std::move(name), std::move(description))
+    , m_resolverFactory {std::move(resolverFactory)}
+{}
+
+void LocationSubCommand::Resolve(
+    std::shared_ptr<ITranslationUnitStore> store, const std::string& filePath, const utils::Position& position)
+{
+    const auto locations = m_resolverFactory(store)(filePath, position);
+    if (json)
+    {
+        nlohmann::json locationItems = nlohmann::json::array();
+        for (const auto& item : locations)
+        {
+            locationItems.emplace_back(item.toJson(true));
+        }
+        std::cout << locationItems.dump(4) << std::endl;
+    }
+    else
+    {
+        PrintTable(locations);
+    }
+}
+
+// HoverSubCommand
+
+HoverSubCommand::HoverSubCommand(CLI::App& app)
+    : PositionSubCommand(app, "hover", "Describes the symbol at a given text document position")
+{}
+
+void HoverSubCommand::Resolve(
+    std::shared_ptr<ITranslationUnitStore> store, const std::string& filePath, const utils::Position& position)
+{
+    const auto hover = CreateHover(store)->GetHover(filePath, position);
+    if (json)
+    {
+        const auto value = hover ? hover->toJson(true) : nlohmann::json();
+        std::cout << value.dump(4, ' ', false, nlohmann::json::error_handler_t::replace) << std::endl;
+    }
+    else if (hover)
+    {
+        std::cout << hover->toJson(false)["contents"]["value"].get<std::string>() << std::endl;
+    }
 }
 
 void LocationSubCommand::PrintTable(const std::vector<Location>& locations)

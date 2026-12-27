@@ -9,6 +9,7 @@
 #include "clinfo.hpp"
 #include "completion.hpp"
 #include "definition.hpp"
+#include "hover.hpp"
 #include "typedef.hpp"
 #include "declaration.hpp"
 #include "diagnostics.hpp"
@@ -106,7 +107,8 @@ int main(int argc, char* argv[])
         std::make_shared<FormattingSubCommand>(app),
         MakeDefinitionSubCommand(app),
         MakeDeclarationSubCommand(app),
-        MakeTypeDefinitionSubCommand(app)};
+        MakeTypeDefinitionSubCommand(app),
+        std::make_shared<HoverSubCommand>(app)};
 
     CLI11_PARSE(app, argc, argv);
 
@@ -146,12 +148,13 @@ int main(int argc, char* argv[])
         auto definition = CreateDefinition(store);
         auto typeDefinition = CreateTypeDefinition(store);
         auto declaration = CreateDeclaration(store);
+        auto hover = CreateHover(store);
         auto formatter = CreateFormatter(store);
         auto target = GetLanguageTarget(diagnostics->GetDevice());
         auto standard = diagnostics->GetRequestedCLStandard();
         store->SaveHeaders();
         store->SetTranslationOptions(BuildTranslationOptions(target, standard));
-        server = CreateLSPServer(jrpc, store, diagnostics, completion, definition, typeDefinition, declaration, formatter);
+        server = CreateLSPServer(jrpc, store, diagnostics, completion, definition, typeDefinition, declaration, hover, formatter);
         result = server->Run();
     } while (false);
 

@@ -33,6 +33,9 @@ option(ENABLE_TESTING "Include unittest related targtes"
     ${ENABLE_TESTING_DEFAULT}
 )
 option(ENABLE_FLAT_NAMESPACE "macOS: look up functions by name, so that they can be injected, not for releases" OFF)
+set(OPENCL_C_SPECIFICATION_URL "https://registry.khronos.org/OpenCL/specs/unified/html/OpenCL_C.html"
+    CACHE STRING "Where hover sends the reader for a built-in, nowhere if empty"
+)
 
 if(MSVC)
     add_compile_options(/WX /W4 /EHsc)
@@ -47,6 +50,7 @@ endif()
 message(STATUS "Build Configuration")
 message(STATUS "Enable testing:" ${ENABLE_TESTING})
 message(STATUS "Enable flat namespace:" ${ENABLE_FLAT_NAMESPACE})
+message(STATUS "OpenCL C specification:" ${OPENCL_C_SPECIFICATION_URL})
 message(STATUS "CMake Generator:" ${CMAKE_GENERATOR})
 message(STATUS "C++ Flags:" ${CMAKE_CXX_FLAGS})
 message(STATUS "List of compile features:" ${CMAKE_CXX_COMPILE_FEATURES})
@@ -62,6 +66,9 @@ find_package(spdlog REQUIRED)
 find_package(nlohmann_json REQUIRED)
 find_package(CLI11 REQUIRED)
 find_package(uriparser REQUIRED)
+
+# For the server and the tests alike
+add_compile_definitions(OPENCL_C_SPECIFICATION_URL="${OPENCL_C_SPECIFICATION_URL}")
 
 add_subdirectory(libclang)
 add_subdirectory(res)
@@ -83,6 +90,8 @@ set(headers
     declaration.hpp
     definition.hpp
     typedef.hpp
+    hover.hpp
+    symbol.hpp
     formatting.hpp
     line_offsets.hpp
     files.hpp
@@ -103,6 +112,8 @@ set(sources
     declaration.cpp
     definition.cpp
     typedef.cpp
+    hover.cpp
+    symbol.cpp
     formatting.cpp
     line_offsets.cpp
     files.cpp

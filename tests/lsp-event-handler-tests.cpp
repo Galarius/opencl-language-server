@@ -15,6 +15,7 @@
 #include "definition-mock.hpp"
 #include "typedef-mock.hpp"
 #include "declaration-mock.hpp"
+#include "hover-mock.hpp"
 #include "formatting-mock.hpp"
 #include "generator-mock.hpp"
 
@@ -37,6 +38,7 @@ protected:
     std::shared_ptr<DefinitionMock> mockDefinition;
     std::shared_ptr<TypeDefinitionMock> mockTypeDefinition;
     std::shared_ptr<DeclarationMock> mockDeclaration;
+    std::shared_ptr<HoverMock> mockHover;
     std::shared_ptr<FormatterMock> mockFormatter;
     std::shared_ptr<GeneratorMock> mockGenerator;
     std::shared_ptr<ExitHandlerMock> mockExitHandler;
@@ -51,6 +53,7 @@ protected:
         mockDefinition = std::make_shared<DefinitionMock>();
         mockTypeDefinition = std::make_shared<TypeDefinitionMock>();
         mockDeclaration = std::make_shared<DeclarationMock>();
+        mockHover = std::make_shared<HoverMock>();
         mockFormatter = std::make_shared<FormatterMock>();
         mockGenerator = std::make_shared<GeneratorMock>();
         mockExitHandler = std::make_shared<ExitHandlerMock>();
@@ -60,7 +63,7 @@ protected:
         ON_CALL(*mockGenerator, GenerateID()).WillByDefault(::testing::Return("12345678"));
         ON_CALL(*mockDiagnostics, GetDevice()).WillByDefault(::testing::Return(device));
 
-        handler = CreateLSPEventsHandler(mockJsonRPC, mockStore, mockDiagnostics, mockCompletion, mockDefinition, mockTypeDefinition, mockDeclaration, mockFormatter, mockGenerator, mockExitHandler);
+        handler = CreateLSPEventsHandler(mockJsonRPC, mockStore, mockDiagnostics, mockCompletion, mockDefinition, mockTypeDefinition, mockDeclaration, mockHover, mockFormatter, mockGenerator, mockExitHandler);
     }
 
     std::tuple<std::string, std::string> GetTestSource() const
@@ -153,6 +156,7 @@ TEST_F(LSPTest, OnInitialize_shouldBuildResponse_andCallDiagnosticsSetters)
                 },
                 "definitionProvider": true,
                 "typeDefinitionProvider": true,
+                "hoverProvider": true,
                 "declarationProvider": true,
                 "documentFormattingProvider": true,
                 "documentRangeFormattingProvider": true
@@ -221,6 +225,7 @@ TEST_F(LSPTest, OnInitialize_withMissingConfigurationFields_shouldBuildResponse_
                 },
                 "definitionProvider": true,
                 "typeDefinitionProvider": true,
+                "hoverProvider": true,
                 "declarationProvider": true,
                 "documentFormattingProvider": true,
                 "documentRangeFormattingProvider": true
@@ -628,4 +633,33 @@ TEST_F(LSPTest, OnConfiguration_shouldSetTranslationOptionsWithTheRequestedStand
     EXPECT_CALL(*mockStore, SetTranslationOptions(withStandard)).Times(1);
 
     handler->OnConfiguration(data);
+}
+
+// OnHover
+
+TEST_F(LSPTest, OnHover_shouldRespondWithMarkdownForAClientThatSupportsIt)
+{
+    handler->OnInitialize(R"({"id": 1, "params": {"capabilities": {"textDocument":
+        {"hover": {"contentFormat": ["markdown", "plaintext"]}}}}})"_json);
+    handler->GetNextResponse();
+    EXPECT_CALL(*mockHover, GetHover).WillOnce(::testing::Return(ocls::Hover {"int x", "", "", {}}));
+
+    handler->OnHover(R"({"id": 2, "params": {"textDocument": {"uri": "file:///kernel.cl"},
+        "position": {"line": 0, "character": 0}}})"_json);
+
+    const auto response = handler->GetNextResponse();
+    ASSERT_TRUE(response);
+    EXPECT_EQ((*response)["result"]["contents"]["kind"], "markdown");
+}
+
+TEST_F(LSPTest, OnHover_whenThereIsNothingToShow_shouldRespondWithNull)
+{
+    EXPECT_CALL(*mockHover, GetHover).WillOnce(::testing::Return(std::nullopt));
+
+    handler->OnHover(R"({"id": 2, "params": {"textDocument": {"uri": "file:///kernel.cl"},
+        "position": {"line": 0, "character": 0}}})"_json);
+
+    const auto response = handler->GetNextResponse();
+    ASSERT_TRUE(response);
+    EXPECT_TRUE((*response)["result"].is_null());
 }

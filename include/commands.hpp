@@ -92,6 +92,30 @@ private:
     bool inPlace = false;
 };
 
+// PositionSubCommand
+
+/**
+ A command about a position of a kernel: opens the file and asks about it
+ */
+struct PositionSubCommand : public SubCommand
+{
+    PositionSubCommand(CLI::App& app, std::string name, std::string description);
+
+    int Execute() override;
+
+protected:
+    virtual void Resolve(
+        std::shared_ptr<ITranslationUnitStore> store, const std::string& filePath, const utils::Position& position) = 0;
+
+    bool json = false;
+
+private:
+    std::string kernel;
+    uint32_t line = 0;
+    uint32_t column = 0;
+    std::string clVersion;
+};
+
 // LocationSubCommand
 
 /**
@@ -107,23 +131,34 @@ using LocationResolver =
  */
 using LocationResolverFactory = std::function<LocationResolver(std::shared_ptr<ITranslationUnitStore>)>;
 
-struct LocationSubCommand final : public SubCommand
+struct LocationSubCommand final : public PositionSubCommand
 {
     LocationSubCommand(
         CLI::App& app, std::string name, std::string description, LocationResolverFactory resolverFactory);
 
-    int Execute() override;
-
 private:
+    void Resolve(
+        std::shared_ptr<ITranslationUnitStore> store,
+        const std::string& filePath,
+        const utils::Position& position) override;
+
     static void PrintTable(const std::vector<Location>& locations);
 
 private:
-    std::string kernel;
-    uint32_t line = 0;
-    uint32_t column = 0;
-    std::string clVersion;
-    bool json = false;
     LocationResolverFactory m_resolverFactory;
+};
+
+// HoverSubCommand
+
+struct HoverSubCommand final : public PositionSubCommand
+{
+    explicit HoverSubCommand(CLI::App& app);
+
+private:
+    void Resolve(
+        std::shared_ptr<ITranslationUnitStore> store,
+        const std::string& filePath,
+        const utils::Position& position) override;
 };
 
 std::shared_ptr<LocationSubCommand> MakeDefinitionSubCommand(CLI::App& app);

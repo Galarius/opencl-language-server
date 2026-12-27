@@ -4,13 +4,14 @@
 
 A language server for OpenCL C/C++ that works with any LSP
 client, such as VS Code and Neovim. It reports the OpenCL compiler's own
-diagnostics, offers code completion and go to definition, declaration and type definition, and formats code with `.clang-format` styles. These
+diagnostics, offers code completion, hover and go to definition, declaration and type definition, and formats code with `.clang-format` styles. These
 features are also available from the command line.
 
 ## Supported Capabilities:
 
 - [x] [`textDocument/publishDiagnostics`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_publishDiagnostics)
 - [x] [`textDocument/completion`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_completion)
+- [x] [`textDocument/hover`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_hover)
 - [x] [`textDocument/definition`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_definition)
 - [x] [`textDocument/typeDefinition`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_typeDefinition)
 - [x] [`textDocument/declaration`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_declaration)
@@ -106,6 +107,7 @@ SUBCOMMANDS:
                               document position
   declaration                 Resolves the declaration location of a symbol at a given text 
                               document position
+  hover                       Describes the symbol at a given text document position
 ```
 
 ## Clients
