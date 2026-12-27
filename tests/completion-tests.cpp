@@ -6,13 +6,13 @@
 //
 
 #include "completion.hpp"
-#include <algorithm>
 #include "spec.hpp"
 #include "translation.hpp"
 #include "log.hpp"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -58,123 +58,36 @@ protected:
 
 } // namespace
 
-// Test basic completion at a function call site
-TEST_F(CompletionTest, CompletionAtFunctionCall)
+TEST_F(CompletionTest, Function_shouldHaveAllItsFields)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, position);
+    const auto options = BuildDefaultTranslationOptions("CL1.2");
+    store->SaveHeaders();
+    store->SetTranslationOptions({options, options});
 
-    ASSERT_GT(results.size(), 0);
+    const auto results = completion->GetCompletions(KERNEL_FILE, position);
 
-    // Find getChannel in results
-    auto it =
-        std::find_if(results.begin(), results.end(), [](const CompletionResult& r) { return r.label == "getChannel"; });
-    ASSERT_NE(it, results.end());
-
-    // Verify completion result properties
-    EXPECT_EQ(it->itemKind, CompletionItemKind::function);
-    EXPECT_FALSE(it->insertText.empty());
-    EXPECT_FALSE(it->deprecated);
-    EXPECT_GT(it->sortText.length(), 0);
+    const auto isGetChannel = [](const CompletionResult &result) { return result.label == "getChannel"; };
+    const auto item = std::find_if(results.begin(), results.end(), isGetChannel);
+    ASSERT_NE(item, results.end());
+    EXPECT_EQ(item->itemKind, CompletionItemKind::function);
+    EXPECT_EQ(item->detail, "int (uint rgb, int channel)");
+    EXPECT_EQ(item->insertText, "getChannel(${1:uint rgb}, ${2:int channel})$0");
+    EXPECT_TRUE(item->isSnippet);
+    EXPECT_EQ(item->commitCharacters, (std::vector<std::string> {"(", ";"}));
+    EXPECT_FALSE(item->deprecated);
+    EXPECT_EQ(item->sortText.size(), 5);
+    EXPECT_EQ(item->sortText.find_first_not_of("0123456789"), std::string::npos);
 }
 
-// Test that results include proper sort order
-TEST_F(CompletionTest, CompletionSortOrder)
+TEST_F(CompletionTest, DeprecatedFunction_shouldBeTagged)
 {
-    auto results = completion->GetCompletions(KERNEL_FILE, position);
+    store->OnFileChange(KERNEL_FILE, "__attribute__((deprecated)) int old(int);\nvoid f(void) {\n    ol\n}\n");
 
-    ASSERT_GT(results.size(), 0);
+    const auto results = completion->GetCompletions(KERNEL_FILE, {2, 6});
 
-    // Verify each result has valid numeric sort text
-    for (const auto& result : results)
-    {
-        EXPECT_GT(result.sortText.length(), 0);
-        EXPECT_TRUE(std::all_of(result.sortText.begin(), result.sortText.end(), [](char c) { return std::isdigit(c); }))
-            << "sortText should be all digits: " << result.sortText;
-    }
-}
-
-// Test completion item kinds are properly mapped
-TEST_F(CompletionTest, CompletionItemKinds)
-{
-    auto results = completion->GetCompletions(KERNEL_FILE, position);
-
-    ASSERT_GT(results.size(), 0);
-
-    // Check that we have at least one function
-    auto hasFunctions = std::any_of(results.begin(), results.end(), [](const CompletionResult& r) {
-        return r.itemKind == CompletionItemKind::function;
-    });
-    EXPECT_TRUE(hasFunctions);
-
-    // All items should have a valid kind
-    for (const auto& result : results)
-    {
-        EXPECT_GE(static_cast<unsigned>(result.itemKind), 0);
-        EXPECT_LE(static_cast<unsigned>(result.itemKind), 25);
-    }
-}
-
-// Test that function completions have commit characters
-TEST_F(CompletionTest, FunctionCommitCharacters)
-{
-    auto results = completion->GetCompletions(KERNEL_FILE, position);
-
-    auto it =
-        std::find_if(results.begin(), results.end(), [](const CompletionResult& r) { return r.label == "getChannel"; });
-    ASSERT_NE(it, results.end());
-
-    // Functions should have commit characters
-    ASSERT_GT(it->commitCharacters.size(), 0);
-    EXPECT_EQ(it->commitCharacters[0], "(");
-}
-
-// Test completion has all required fields
-TEST_F(CompletionTest, CompletionResultFields)
-{
-    auto results = completion->GetCompletions(KERNEL_FILE, position);
-
-    ASSERT_GT(results.size(), 0);
-
-    for (const auto& result : results)
-    {
-        EXPECT_FALSE(result.label.empty());
-        EXPECT_GT(result.sortText.length(), 0);
-        EXPECT_FALSE(result.insertText.empty());
-        // detail and documentation may be empty for some items
-        EXPECT_GE(static_cast<unsigned>(result.itemKind), 0);
-    }
-}
-
-// Test tags for deprecated items
-TEST_F(CompletionTest, DeprecatedTags)
-{
-    auto results = completion->GetCompletions(KERNEL_FILE, position);
-
-    for (const auto& result : results)
-    {
-        if (result.deprecated)
-        {
-            // If deprecated, should have tag 1 (Deprecated)
-            ASSERT_GT(result.tags.size(), 0);
-            EXPECT_EQ(result.tags[0], 1); // CompletionItemTag::Deprecated
-        }
-    }
-}
-
-// Test that results have detail information for functions
-TEST_F(CompletionTest, FunctionDetail)
-{
-    auto results = completion->GetCompletions(KERNEL_FILE, position);
-
-    auto it =
-        std::find_if(results.begin(), results.end(), [](const CompletionResult& r) { return r.label == "getChannel"; });
-
-    if (it != results.end() && it->itemKind == CompletionItemKind::function)
-    {
-        // Detail should contain parameter info or return type
-        // (may be empty if not available from clang)
-        EXPECT_TRUE(!it->detail.empty() || it->insertText.find("()") != std::string::npos);
-    }
+    ASSERT_EQ(results.size(), 1);
+    EXPECT_TRUE(results.front().deprecated);
+    EXPECT_EQ(results.front().tags, std::vector<unsigned> {1}); // CompletionItemTag::Deprecated
 }
 
 TEST_F(CompletionTest, CompletionAfterNonAsciiText_shouldUseUTF16Columns)
@@ -192,7 +105,7 @@ TEST_F(CompletionTest, CompletionAfterNonAsciiText_shouldUseUTF16Columns)
     EXPECT_TRUE(std::any_of(results.begin(), results.end(), [](const CompletionResult &r) { return r.label == "helper"; }));
 }
 
-TEST_F(CompletionTest, BuiltinOverloads_shouldAllBeDocumented_withoutThePrivateAddressSpace)
+TEST_F(CompletionTest, BuiltinOverloads_shouldAllBeDocumentedByTheSpecification)
 {
     const auto options = BuildDefaultTranslationOptions("CL1.2");
     store->SaveHeaders();
@@ -201,6 +114,7 @@ TEST_F(CompletionTest, BuiltinOverloads_shouldAllBeDocumented_withoutThePrivateA
 
     const auto results = completion->GetCompletions(KERNEL_FILE, {1, 7});
 
+    const auto *entry = FindSpecEntry("fma");
     size_t overloads = 0;
     for (const auto &result : results)
     {
@@ -209,34 +123,24 @@ TEST_F(CompletionTest, BuiltinOverloads_shouldAllBeDocumented_withoutThePrivateA
             continue;
         }
         ++overloads;
-        EXPECT_NE(result.documentation.find("correctly rounded"), std::string::npos) << result.detail;
+        EXPECT_EQ(result.documentation, entry->description) << result.detail;
+        EXPECT_EQ(result.reference, SpecificationUrl(entry->anchor)) << result.detail;
         EXPECT_EQ(result.detail.find("__private"), std::string::npos) << result.detail;
         EXPECT_EQ(result.insertText.find("__private"), std::string::npos) << result.insertText;
     }
     EXPECT_GT(overloads, 1);
 }
 
-TEST_F(CompletionTest, Builtin_shouldBeDocumentedByTheSpecification)
+TEST(CompletionJsonTest, documentationOfTheSpecification_shouldFollowTheFormatThatTheClientSupports)
 {
-    const auto options = BuildDefaultTranslationOptions("CL1.2");
-    store->SaveHeaders();
-    store->SetTranslationOptions({options, options});
-    store->OnFileChange(KERNEL_FILE, "void f(float4 a) {\n    fma\n}\n");
+    CompletionResult item {};
+    item.documentation = "*a* and `b_c`";
+    item.reference = "https://example.com";
 
-    const auto results = completion->GetCompletions(KERNEL_FILE, {1, 7});
-
-    const auto isFma = [](const CompletionResult &result) { return result.label == "fma"; };
-    const auto fma = std::find_if(results.begin(), results.end(), isFma);
-    ASSERT_NE(fma, results.end());
-    EXPECT_EQ(fma->documentation, FindSpecEntry("fma")->description);
-    EXPECT_EQ(fma->reference, SpecificationUrl(FindSpecEntry("fma")->anchor));
-
-    const auto markdown = fma->toJson(true)["documentation"];
+    const auto markdown = item.toJson(true)["documentation"];
     EXPECT_EQ(markdown["kind"], "markdown");
-    EXPECT_NE(markdown["value"].get<std::string>().find("*c* with"), std::string::npos);
-    const auto plain = fma->toJson(false)["documentation"].get<std::string>();
-    EXPECT_NE(plain.find("sum of c with"), std::string::npos);
-    EXPECT_NE(plain.find("\n\n" + fma->reference), std::string::npos);
+    EXPECT_EQ(markdown["value"], "*a* and `b_c`\n\n[OpenCL C specification](https://example.com)");
+    EXPECT_EQ(item.toJson(false)["documentation"], "a and b_c\n\nhttps://example.com");
 }
 
 TEST_F(CompletionTest, UserFunctionNamedAsABuiltin_shouldKeepItsOwnComment)
