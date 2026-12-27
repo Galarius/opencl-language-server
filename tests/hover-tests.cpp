@@ -184,6 +184,23 @@ TEST_F(HoverTest, PipeParameter_shouldHaveItsAccessQualifierOnce)
     EXPECT_EQ(result->signature, "read_only pipe int p");
 }
 
+TEST_F(HoverTest, BuiltinThatReturnsAnUnnamedVector_shouldNameItsType)
+{
+    store->OnFileChange(
+        KERNEL_FILE,
+        "void f(read_only image2d_t i, sampler_t s) {\n"
+        "    read_imagef(i, s, (int2)(0));\n"
+        "    read_imageui(i, s, (int2)(0));\n"
+        "}\n");
+
+    const auto floats = hover->GetHover(KERNEL_FILE, {1, 6});
+    const auto unsignedInts = hover->GetHover(KERNEL_FILE, {2, 6});
+
+    ASSERT_TRUE(floats && unsignedInts);
+    EXPECT_EQ(floats->signature, "float4 read_imagef(read_only image2d_t, sampler_t, int2)");
+    EXPECT_EQ(unsignedInts->signature, "uint4 read_imageui(read_only image2d_t, sampler_t, int2)");
+}
+
 TEST_F(HoverTest, CommentAfterADeclaration_shouldBeShownWithoutItsMarker)
 {
     store->OnFileChange(KERNEL_FILE, "int flag; ///< the flag\nvoid f(void) { flag = 1; }\n");

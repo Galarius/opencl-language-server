@@ -142,6 +142,38 @@ std::string WithoutRepeatedAccess(std::string signature)
     return signature;
 }
 
+// Some built-ins return a vector that is not named by its type, so that the printer adds
+// an attribute to their element type: "float f() __attribute__((ext_vector_type(4)))"
+std::string WithNamedVectorResult(std::string signature, CXCursor cursor)
+{
+    const CXType result = clang_getCursorResultType(cursor);
+    const auto spelling = ToString(clang_getTypeSpelling(result));
+    const auto at = spelling.find(" __attribute__((ext_vector_type(");
+    if (at == std::string::npos)
+    {
+        return signature;
+    }
+    const auto element = spelling.substr(0, at);
+    const auto attribute = spelling.substr(at);
+    const bool startsWithElement = signature.rfind(element + " ", 0) == 0;
+    if (!startsWithElement || !ocls::utils::EndsWith(signature, attribute))
+    {
+        return signature;
+    }
+
+    // "unsigned int" makes "uint4"
+    constexpr std::string_view unsignedPrefix = "unsigned ";
+    auto name = element;
+    if (name.rfind(unsignedPrefix, 0) == 0)
+    {
+        name.replace(0, unsignedPrefix.size(), "u");
+    }
+    const auto size = clang_getNumElements(clang_getCanonicalType(result));
+    signature.erase(signature.size() - attribute.size());
+    signature.replace(0, element.size(), name + std::to_string(size));
+    return signature;
+}
+
 std::string EscapeMarkdown(const std::string &text)
 {
     constexpr std::string_view special = "\\`*_[]<>#|~";
@@ -235,6 +267,7 @@ std::optional<Hover> HoverProvider::GetHover(const std::string &filePath, const 
     const auto signature = Signature(tu, declaration);
     hover.signature = WithoutPrivate(signature);
     hover.signature = WithoutRepeatedAccess(hover.signature);
+    hover.signature = WithNamedVectorResult(hover.signature, declaration);
     // Such as a label
     if (hover.signature.empty())
     {
