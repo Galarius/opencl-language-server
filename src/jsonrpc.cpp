@@ -139,7 +139,8 @@ void JsonRPC::Write(const json& data) const
     {
         json body = data;
         body.emplace("jsonrpc", "2.0");
-        std::string content = body.dump();
+        // Comments of the user's files are passed on, whatever their encoding
+        std::string content = body.dump(-1, ' ', false, json::error_handler_t::replace);
         message.append(std::string("Content-Length: ") + std::to_string(content.size()) + LE);
         message.append(std::string("Content-Type: application/vscode-jsonrpc;charset=utf-8") + LE);
         message.append(LE);

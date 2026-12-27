@@ -137,3 +137,15 @@ TEST(JsonRPCTest, RespondToSupportedMethod)
 
     EXPECT_TRUE(isCallbackCalled);
 }
+
+TEST(JsonRPCTest, TextThatIsNotUTF8_shouldBeWrittenWithReplacements)
+{
+    auto jrpc = CreateJsonRPC();
+    std::string response;
+    jrpc->RegisterOutputCallback([&response](const std::string& message) { response = message; });
+
+    // Latin-1, as the comment of an old header may be
+    jrpc->Write({{"id", 1}, {"result", "caf\xE9"}});
+
+    EXPECT_EQ(json::parse(ParseResponse(response))["result"], "caf\xEF\xBF\xBD");
+}
